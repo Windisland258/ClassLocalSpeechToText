@@ -31,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "language_mode": "auto_cjk_en",
     "simplify_zh": True,
     "use_context": True,  # feed previous sentence to the decoder as context
-    "glossary_domains": ["classroom", "micro", "macro", "econometrics", "finance", "business"],
+    "glossary_domains": ["classroom", "politics", "china_politics", "law", "micro", "macro", "econometrics", "finance", "business"],
     "fast_preview": True,  # draft subtitles while the sentence is still being spoken
     # Overlay
     "overlay_auto_show": True,
@@ -79,6 +79,10 @@ class Settings:
             return
         try:
             raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            # v0.67: new subject glossaries are switched on for people who never customised the list
+            old_default = {"classroom", "micro", "macro", "econometrics", "finance", "business"}
+            if set(raw.get("glossary_domains") or []) == old_default:
+                raw["glossary_domains"] = DEFAULTS["glossary_domains"]
             self._apply(raw, save=False, notify=False)
         except Exception:
             logger.exception("settings.json is unreadable; using defaults")

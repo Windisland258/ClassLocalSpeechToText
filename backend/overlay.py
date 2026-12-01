@@ -20,6 +20,8 @@ from typing import Any, Callable
 from . import database as db
 from .events import QueueSubscriber, bus
 from .i18n import current_language, t
+
+_t = t  # the caption renderer uses a local named `t` for the Text widget
 from .recorder import recorder
 from .settings import settings
 from .transcriber import engine
@@ -85,13 +87,15 @@ class Overlay:
         w.configure(bg=BG)
         w.attributes("-topmost", True)
         w.attributes("-alpha", self.opacity)
+        scale = max(1.0, w.winfo_fpixels("1i") / 96.0)  # 1.25 / 1.5 on high-DPI laptop screens
+        sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
         geom = s.get("overlay_geometry") or ""
-        if not geom:
-            sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
-            width, height = min(900, int(sw * 0.62)), 170
-            geom = f"{width}x{height}+{(sw - width) // 2}+{sh - height - 90}"
+        if not self._geometry_on_screen(geom, sw, sh):
+            width = min(int(860 * scale), int(sw * 0.7))
+            height = int((60 + self.font_size * 1.9 * self.max_lines) * scale)
+            geom = f"{width}x{height}+{(sw - width) // 2}+{sh - height - int(80 * scale)}"
         w.geometry(geom)
-        w.minsize(360, 110)
+        w.minsize(int(380 * scale), int(100 * scale))
         self._build()
         self._retranslate()
         self._render_text()
@@ -115,18 +119,8 @@ class Overlay:
     def _build(self) -> None:
         bar = self.bar = tk.Frame(self.win, bg=BAR, height=30)
         bar.pack(fill="x", side="top")
-        self.b_rec = self._btn(bar, "●", self._toggle_record, fg=RED)
-        self.b_rec.pack(side="left", padx=(6, 0))
-        self.b_pause = self._btn(bar, "❚❚", self._toggle_pause)
-        self.b_pause.pack(side="left")
-        self.b_source = self._btn(bar, "", self._toggle_source, fg="#a5b4fc")
-        self.b_source.pack(side="left", padx=(4, 0))
-        self.meter = tk.Canvas(bar, width=60, height=8, bg="#334155", highlightthickness=0)
-        self.meter.pack(side="left", padx=8)
-        self.meter_fill = self.meter.create_rectangle(0, 0, 0, 8, fill=GREEN, width=0)
-        self.status = tk.Label(bar, text="", bg=BAR, fg=DIM, font=(self._ui_font(), 9))
-        self.status.pack(side="left", padx=4)
-
+        # Right-hand buttons are packed first so that, when the bar gets narrow,
+        # the status text shrinks instead of the buttons being pushed out of the window.
         self.b_quit = self._btn(bar, "✕", self._quit, fg=DIM)
         self.b_quit.pack(side="right", padx=(0, 4))
         self.b_hide = self._btn(bar, "—", self.hide, fg=DIM)
@@ -140,22 +134,40 @@ class Overlay:
         self.b_smaller = self._btn(bar, "A−", lambda: self._font_step(-2), fg=DIM)
         self.b_smaller.pack(side="right")
 
+        self.b_rec = self._btn(bar, "●", self._toggle_record, fg=RED)
+        self.b_rec.pack(side="left", padx=(6, 0))
+        self.b_pause = self._btn(bar, "❚❚", self._toggle_pause)
+        self.b_pause.pack(side="left")
+        self.b_source = self._btn(bar, "", self._toggle_source, fg="#a5b4fc")
+        self.b_source.pack(side="left", padx=(4, 0))
+        self.meter = tk.Canvas(bar, width=60, height=8, bg="#334155", highlightthickness=0)
+        self.meter.pack(side="left", padx=8)
+        self.meter_fill = self.meter.create_rectangle(0, 0, 0, 8, fill=GREEN, width=0)
+        self.status = tk.Label(bar, text="", bg=BAR, fg=DIM, font=(self._ui_font(), 9), anchor="w")
+        self.status.pack(side="left", padx=4, fill="x", expand=True)
+
+        # Caption area: a read-only Text widget. It wraps long CJK lines itself (no wraplength guessing),
+        # never pushes the newest line out of view, and redraws without flicker.
         self.body = tk.Frame(self.win, bg=BG)
-        self.body.pack(fill="both", expand=True, padx=14, pady=(6, 4))
-        self.text_labels: list[tk.Label] = []
-        self.partial_label = tk.Label(self.body, text="", bg=BG, fg=DIM, anchor="w", justify="left")
+        self.body.pack(fill="both", expand=True, padx=(14, 18), pady=(4, 10))
+        self.text = tk.Text(
+            self.body, bg=BG, fg=FG, bd=0, highlightthickness=0, wrap="word", cursor="arrow",
+            padx=0, pady=0, spacing1=2, spacing3=4, takefocus=0, height=3,
+        )
+        self.text.pack(fill="both", expand=True)
+        self.text_labels: list = []  # kept for the self-check: number of rendered caption lines
+        self._configure_tags()
 
         grip = tk.Label(self.win, text="◢", bg=BG, fg="#475569", cursor="size_nw_se", font=("Segoe UI", 9))
-        grip.place(relx=1.0, rely=1.0, anchor="se")
+        grip.place(relx=1.0, rely=1.0, anchor="se", x=-2, y=-1)
         grip.bind("<ButtonPress-1>", self._resize_start)
         grip.bind("<B1-Motion>", self._resize_move)
         grip.bind("<ButtonRelease-1>", lambda e: self._save_geometry())
 
-        for widget in (bar, self.body, self.status, self.meter):
+        for widget in (bar, self.body, self.text, self.status, self.meter):
             widget.bind("<ButtonPress-1>", self._drag_start)
             widget.bind("<B1-Motion>", self._drag_move)
             widget.bind("<ButtonRelease-1>", lambda e: self._save_geometry())
-        self.win.bind("<Configure>", lambda e: self._update_wrap())
         self.win.after(50, lambda: _round_corners(self.win))
 
     def _retranslate(self) -> None:
@@ -177,6 +189,7 @@ class Overlay:
             w.bind("<Enter>", lambda e, w=w: (w.configure(bg="#334155"), self.status.configure(text=self._tips[w])))
             w.bind("<Leave>", lambda e, w=w: (w.configure(bg=BAR), self._update_status()))
         self.status.configure(font=(self._ui_font(), 9))
+        self._configure_tags()
         self._update_controls()
         self._render_text()
 
@@ -201,48 +214,54 @@ class Overlay:
         else:
             self.status.configure(text=t("overlay.title"), fg=DIM)
 
-    def _update_wrap(self) -> None:
-        width = max(200, self.win.winfo_width() - 40)
-        for lbl in self.text_labels + [self.partial_label]:
-            lbl.configure(wraplength=width)
+    def _configure_tags(self) -> None:
+        size = self.font_size
+        small = max(10, size - 3)
+        for lang in ("ja", "zh", "en", ""):
+            fam = TEXT_FONTS.get(lang, self._ui_font())
+            self.text.tag_configure(f"old_{lang}", foreground="#94a3b8", font=(fam, small))
+            self.text.tag_configure(f"new_{lang}", foreground=FG, font=(fam, size))
+            self.text.tag_configure(f"part_{lang}", foreground=LANG_COLORS.get(lang, DIM), font=(fam, size, "italic"))
+        self.text.tag_configure("hint", foreground=DIM, font=(self._ui_font(), max(11, size - 4)))
 
     def _render_text(self) -> None:
-        for lbl in self.text_labels:
-            lbl.destroy()
-        self.text_labels = []
-        self.partial_label.pack_forget()
         lines = list(self.lines)[-self.max_lines:]
-        if self.partial[0]:
+        has_partial = bool(self.partial[1])
+        if has_partial:
             lines = lines[-max(1, self.max_lines - 1):]
-        if not lines and not self.partial[0]:
-            hint = t("overlay.engine_loading") if not engine.is_ready() else t("overlay.idle_hint")
-            lbl = tk.Label(self.body, text=hint, bg=BG, fg=DIM, anchor="w", justify="left", font=(self._ui_font(), max(11, self.font_size - 4)))
-            lbl.pack(fill="x", anchor="w")
-            self.text_labels.append(lbl)
+        t = self.text
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        rows = 0
+        if not lines and not has_partial:
+            msg = _t("overlay.engine_loading") if not engine.is_ready() else _t("overlay.idle_hint")
+            t.insert("end", msg, "hint")
+            rows = 1
         for i, (lang, text) in enumerate(lines):
-            newest = i == len(lines) - 1 and not self.partial[0]
-            lbl = tk.Label(
-                self.body,
-                text=text,
-                bg=BG,
-                fg=FG if newest else "#cbd5e1",
-                anchor="w",
-                justify="left",
-                font=(TEXT_FONTS.get(lang, self._ui_font()), self.font_size if newest else max(10, self.font_size - 2)),
-            )
-            lbl.pack(fill="x", anchor="w")
-            lbl.bind("<ButtonPress-1>", self._drag_start)
-            lbl.bind("<B1-Motion>", self._drag_move)
-            self.text_labels.append(lbl)
-        if self.partial[0]:
+            newest = i == len(lines) - 1 and not has_partial
+            if rows:
+                t.insert("end", "\n")
+            t.insert("end", text, (f"new_{lang}" if newest else f"old_{lang}") if lang in ("ja", "zh", "en") else ("new_" if newest else "old_"))
+            rows += 1
+        if has_partial:
             lang, text = self.partial
-            self.partial_label.configure(
-                text=text + " …",
-                fg=LANG_COLORS.get(lang, DIM),
-                font=(TEXT_FONTS.get(lang, self._ui_font()), self.font_size, "italic"),
-            )
-            self.partial_label.pack(fill="x", anchor="w")
-        self._update_wrap()
+            if rows:
+                t.insert("end", "\n")
+            t.insert("end", text + " …", f"part_{lang}" if lang in ("ja", "zh", "en") else "part_")
+            rows += 1
+        t.see("end")
+        t.configure(state="disabled")
+        self.text_labels = list(range(rows))
+
+    @staticmethod
+    def _geometry_on_screen(geom: str, sw: int, sh: int) -> bool:
+        import re as _re
+
+        m = _re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$", geom or "")
+        if not m:
+            return False
+        w, h, x, y = map(int, m.groups())
+        return w >= 200 and h >= 80 and -w // 2 < x < sw - 80 and 0 <= y < sh - 40
 
     # ------------------------------------------------------------------ actions
     def _bg(self, fn: Callable[[], Any]) -> None:
@@ -339,7 +358,7 @@ class Overlay:
         if not self._resize:
             return
         x0, y0, w0, h0 = self._resize
-        self.win.geometry(f"{max(360, w0 + e.x_root - x0)}x{max(110, h0 + e.y_root - y0)}")
+        self.win.geometry(f"{max(380, w0 + e.x_root - x0)}x{max(100, h0 + e.y_root - y0)}")
 
     def _save_geometry(self) -> None:
         if self._geom_save_after:
@@ -402,6 +421,7 @@ class Overlay:
             changed = set(ev.get("changed") or [])
             if "overlay_font_size" in changed:
                 self.font_size = int(s["overlay_font_size"])
+                self._configure_tags()
                 return True
             if "overlay_opacity" in changed:
                 self.opacity = float(s["overlay_opacity"])

@@ -32,7 +32,7 @@ from .config import APP_VERSION, AUDIO_DIR, FRONTEND_DIR, LANGUAGE_MODES, LOG_DI
 from .downloader import is_model_downloaded
 from .events import bus
 from .exporter import export_docx, export_markdown, export_srt, export_txt
-from .glossary import glossary
+from .glossary import clean_topic, glossary
 from .i18n import current_language, load_pack, t
 from .recorder import recorder
 from .recovery import recover_on_startup
@@ -464,7 +464,12 @@ async def api_upload_file(
         try:
             job["key"] = "job.waiting_engine"
             _pub()
-            opts = DecodeOptions(language_mode=language_mode, simplify_zh=settings.get("simplify_zh"), domains=settings.get("glossary_domains"))
+            opts = DecodeOptions(
+                language_mode=language_mode,
+                simplify_zh=settings.get("simplify_zh"),
+                domains=settings.get("glossary_domains"),
+                topic=clean_topic(sess.get("title", ""), sess.get("course", "")),
+            )
             last = [0.0]
 
             def _progress(cur: float, total: float, res, start: float, end: float) -> None:

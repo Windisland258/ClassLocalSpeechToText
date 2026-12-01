@@ -225,7 +225,12 @@ def plan_inference(info: HardwareInfo, compute_mode: str = "auto", model: str = 
         power_saving = compute_mode == "cpu"
         strong = info.ram_gb >= 12 and info.cpu_physical >= 6 and not power_saving
         threads = _auto_threads(info, power_saving, strong)
-        if strong:
+        very_strong = info.ram_gb >= 16 and info.cpu_physical >= 10 and info.cpu_logical >= 16 and not power_saving
+        if very_strong:
+            # e.g. Core i7/i9 H-series, Ryzen 7/9: large-v3-turbo int8 keeps up in real time and is far
+            # better than small at Japanese homophones (国王/国語, 政党/正当) and proper names.
+            plan = InferencePlan("cpu", "int8", "large-v3-turbo", min(8, info.cpu_physical), "cpu_strong", 2)
+        elif strong:
             plan = InferencePlan("cpu", "int8", "small", threads, "cpu_balanced", 2)
         elif info.ram_gb >= 6 and info.cpu_physical >= 4:
             plan = InferencePlan("cpu", "int8", "small", threads, "cpu_lite", 1)
@@ -234,7 +239,7 @@ def plan_inference(info: HardwareInfo, compute_mode: str = "auto", model: str = 
 
     if model and model != "auto":
         plan.model = model
-        if plan.device == "cpu" and model in ("medium", "large-v3", "large-v3-turbo"):
+        if plan.device == "cpu" and model in ("medium", "large-v3") or (plan.device == "cpu" and model == "large-v3-turbo" and plan.tier != "cpu_strong"):
             plan.beam_size = 1  # keep big models responsive on CPU
     plan.reason = reason
     return plan

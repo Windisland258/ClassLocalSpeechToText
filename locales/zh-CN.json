@@ -2,7 +2,6 @@
   "app.name": "课堂语记",
   "app.tagline": "中 · 日 · 英 实时转写",
   "app.window_title": "课堂语记 ClassScribe — 中/日/英实时转写",
-
   "sidebar.close": "关闭侧栏",
   "sidebar.open": "打开笔记列表",
   "sidebar.new": "新建课堂笔记",
@@ -12,7 +11,6 @@
   "sidebar.live": "录音中",
   "sidebar.segments": "{n} 句",
   "sidebar.delete": "删除此笔记",
-
   "engine.open_settings": "识别引擎与硬件",
   "engine.waiting": "等待加载识别引擎…",
   "engine.detecting": "正在检测硬件…",
@@ -24,17 +22,14 @@
   "engine.connecting": "正在连接 {host}…",
   "engine.threads": "{n} 线程",
   "engine.fallback_tag": "已从 GPU 自动回退",
-
   "session.title_ph": "点击输入笔记标题…",
   "session.course_ph": "课程标签（如：宏观经济学 / ゼミ / ECON101）",
   "session.default_title": "课堂笔记 {date}",
-
   "topbar.recog_lang": "语音识别语言",
   "topbar.ui_lang": "界面语言",
   "topbar.overlay": "显示桌面悬浮字幕",
   "topbar.settings": "设置",
   "topbar.theme": "切换深浅色",
-
   "export.menu": "导出",
   "export.md": "Markdown 笔记（带时间轴 .md）",
   "export.txt": "纯文本 (.txt)",
@@ -50,7 +45,6 @@
   "export.filter_starred": "筛选：仅重点内容",
   "export.note": "批注：{value}",
   "export.starred_tag": "重点",
-
   "rec.start": "开始转写",
   "rec.stop": "停止转写",
   "rec.stopping": "正在保存…",
@@ -59,37 +53,29 @@
   "rec.device": "当前音源设备",
   "rec.level": "实时音量（绿点 = 检测到人声）",
   "rec.background_hint": "后台录音中：切换窗口、最小化都不会中断",
-
   "source.mic": "麦克风",
   "source.loopback": "系统内录",
-
   "quick.star": "标重点",
   "quick.marker": "插章节",
   "quick.flush": "立即断句",
-
   "recovery.open": "打开",
   "recovery.text": "已恢复上次意外中断的课堂「{title}」（补回 {n} 句，录音 {time}）。",
-
   "filter.all": "全部",
   "filter.starred": "重点",
   "filter.search": "搜索本节课关键词…",
   "filter.autoscroll": "自动滚动",
   "filter.no_results": "当前筛选条件下没有内容",
-
   "lang.ja": "日语",
   "lang.zh": "中文",
   "lang.en": "英语",
   "lang.auto": "自动",
-
   "view.timeline": "逐句",
   "view.document": "文档",
   "view.group15": "15 秒分段",
   "view.group30": "30 秒分段",
   "view.group60": "60 秒分段",
   "view.group0": "连续不分段",
-
   "player.label": "🔊 课堂录音回放（点击时间戳跳转）",
-
   "empty.title": "开始中 / 日 / 英课堂实时转写",
   "empty.desc": "老师在 <strong>日语、中文、英语</strong> 之间切换时自动识别；录音在<strong>后台独立运行</strong>，切到 PPT、PDF、浏览器或最小化窗口都不会中断。",
   "empty.tip_mic_t": "🎤 线下教室",
@@ -98,11 +84,9 @@
   "empty.tip_loop": "选择「系统内录」，直接录制电脑正在播放的声音（Zoom、Teams、视频）。",
   "empty.tip_file_t": "📁 录音文件",
   "empty.tip_file": "把 .m4a / .mp3 / .mp4 等文件拖进窗口即可转写。",
-
   "partial.listening": "正在识别…",
   "drop.title": "松开鼠标，导入音视频转写",
   "drop.formats": "支持 MP3 / M4A / WAV / MP4 / WebM / FLAC 等格式",
-
   "settings.title": "设置",
   "settings.tab_audio": "音频",
   "settings.tab_engine": "识别引擎",
@@ -129,11 +113,9 @@
   "settings.shortcuts": "<strong>快捷键：</strong> <code>Ctrl + M</code> 标记最新一句为重点 ｜ <code>Ctrl + K</code> 插入章节 ｜ 点击文字可直接修改",
   "settings.backend_info": "音频后端：{backends}",
   "settings.loopback_unsupported": "⚠ 当前系统未找到可内录的播放设备（需要 Windows WASAPI）。",
-
   "compute.auto": "自动（推荐）",
   "compute.gpu": "GPU 加速",
   "compute.cpu": "CPU 省电",
-
   "glossary.builtin": "内置词库（中日英经济学 / 学术常用词）",
   "glossary.custom": "自定义专业词库",
   "glossary.help": "每行一个词；可写 <code>中文 | 日本語 | English</code> 三语对照；写 <code>错词 => 正确词</code> 可自动纠正。以 # 开头为注释。",
@@ -146,18 +128,14 @@
   "glossary.domain.econometrics": "计量 / 统计",
   "glossary.domain.finance": "金融",
   "glossary.domain.business": "商科 / 会计",
-
   "common.done": "完成",
   "common.cancel": "取消",
-
   "marker.title": "插入章节 / 知识点",
   "marker.label": "名称",
   "marker.placeholder": "例如：第 3 章 IS-LM 模型 / 期末考点",
   "marker.insert": "插入",
-
   "device.default_mic": "系统默认麦克风",
   "device.default_speaker": "系统默认播放设备",
-
   "toast.stopping": "正在停止并保存最后一句…",
   "toast.started_mic": "开始转写（麦克风）——可以切换到其他窗口了",
   "toast.started_loopback": "开始转写（系统内录）——可以切换到其他窗口了",
@@ -182,7 +160,6 @@
   "toast.no_audio_data": "麦克风超过 8 秒没有数据，请检查设备是否被占用或已拔出",
   "toast.asr_failed": "识别出错：{error}",
   "toast.engine_reload_after_stop": "引擎设置已保存，将在停止录音后重新加载",
-
   "error.stop_recording_first": "请先停止当前录音",
   "error.already_recording": "已有一节课正在录音，请先停止",
   "error.busy_stopping": "正在保存上一段录音，请稍候",
@@ -195,20 +172,16 @@
   "error.bad_request": "请求无效",
   "error.engine_not_ready": "识别引擎尚未就绪",
   "error.bad_source": "无效的音源",
-
   "job.uploading": "正在上传 {name}…",
   "job.preparing": "正在准备音频…",
   "job.waiting_engine": "等待识别引擎就绪…",
   "job.progress": "已转写 {n} 句（{cur}s / {total}s）",
   "job.done": "转写完成：共 {n} 句（主要语言 {lang}）",
   "job.failed": "转写失败：{error}",
-
   "confirm.delete_session": "确定删除这份课堂笔记及其录音吗？",
-
   "doc.sent_tip": "点击切换重点高亮",
   "doc.grouped": "每 {n} 秒分段",
   "doc.continuous": "连续正文",
-
   "seg.note_prefix": "批注：",
   "seg.delete": "删除",
   "seg.seek": "跳转到录音",
@@ -216,9 +189,7 @@
   "seg.note": "添加批注",
   "seg.copy": "复制",
   "seg.note_ph": "写下批注，回车保存…",
-
   "unit.seconds": "{n} 秒",
-
   "model.auto": "自动（按硬件选择）",
   "model.desc.tiny": "最快，仅供测试",
   "model.desc.base": "轻量，适合老旧笔记本",
@@ -226,13 +197,11 @@
   "model.desc.medium": "较高精度，CPU 偏慢",
   "model.desc.large-v3-turbo": "高精度且快，独显推荐",
   "model.desc.large-v3": "最高精度，需要大显存",
-
   "langmode.auto_cjk_en": "自动（中 / 日 / 英）",
   "langmode.ja": "日语为主（保留英文术语）",
   "langmode.zh": "中文为主（保留英文术语）",
   "langmode.en": "英语",
   "langmode.auto": "自动（所有语言）",
-
   "hw.detecting": "正在检测硬件…",
   "hw.cpu": "CPU",
   "hw.ram": "内存",
@@ -241,14 +210,12 @@
   "hw.apple_note": "Apple Silicon：使用 CPU int8（Apple Accelerate）运行",
   "hw.plan": "当前方案",
   "hw.refresh": "重新检测",
-
   "tier.gpu_high": "高性能（独显 FP16）",
   "tier.gpu_mid": "独显（INT8/FP16 混合）",
   "tier.gpu_low": "小显存独显",
   "tier.cpu_balanced": "CPU 均衡",
   "tier.cpu_lite": "CPU 轻量省电",
   "tier.cpu_fallback": "CPU（GPU 回退）",
-
   "overlay.title": "ClassScribe 字幕",
   "overlay.start": "开始",
   "overlay.stop": "停止",
@@ -265,5 +232,10 @@
   "overlay.hide": "收起悬浮窗",
   "overlay.quit": "退出 ClassScribe",
   "overlay.quit_confirm": "正在录音。确定停止录音并退出吗？",
-  "overlay.source": "切换音源"
+  "overlay.source": "切换音源",
+  "tier.cpu_strong": "高性能 CPU（large-v3-turbo）",
+  "glossary.domain.politics": "政治学 / 政治思想史",
+  "glossary.domain.china_politics": "中国政治",
+  "glossary.domain.law": "法学",
+  "glossary.topic_tip": "提示：笔记标题和课程标签会作为识别上下文（如“政治学史”“民法”），能明显减少同音词错误；整节课只讲日语时，把识别语言设为“日语为主”更准。"
 }

@@ -1,0 +1,60 @@
+# Law / 法学 / 法学
+法学 | 法学 | jurisprudence
+宪法 | 憲法 | constitution
+日本国宪法 | 日本国憲法 | Constitution of Japan
+民法 | 民法 | civil law
+刑法 | 刑法 | criminal law
+商法 | 商法 | commercial law
+公司法 | 会社法 | Companies Act
+行政法 | 行政法 | administrative law
+民事诉讼法 | 民事訴訟法 | Code of Civil Procedure
+刑事诉讼法 | 刑事訴訟法 | Code of Criminal Procedure
+国际法 | 国際法 | international law
+劳动法 | 労働法 | labor law
+六法 | 六法 | the six codes
+条文 | 条文 | statutory provision
+判例 | 判例 | precedent
+最高法院 | 最高裁判所 | Supreme Court
+法院 | 裁判所 | court
+违宪审查 | 違憲審査 | judicial review
+基本人权 | 基本的人権 | fundamental human rights
+法治 | 法の支配 | rule of law
+法治国家 | 法治国家 | Rechtsstaat
+罪刑法定主义 | 罪刑法定主義 | principle of legality
+正当程序 | 適正手続 | due process
+表达自由 | 表現の自由 | freedom of expression
+法律面前人人平等 | 法の下の平等 | equality under the law
+生存权 | 生存権 | right to life
+契约 | 契約 | contract
+契约自由 | 契約自由の原則 | freedom of contract
+侵权行为 | 不法行為 | tort
+债权 | 債権 | claim
+债务 | 債務 | obligation
+物权 | 物権 | real right
+所有权 | 所有権 | ownership
+时效 | 時効 | statute of limitations
+故意 | 故意 | intent
+过失 | 過失 | negligence
+损害赔偿 | 損害賠償 | damages
+原告 | 原告 | plaintiff
+被告 | 被告 | defendant
+被告人 | 被告人 | the accused
+检察官 | 検察官 | prosecutor
+律师 | 弁護士 | lawyer
+法官 | 裁判官 | judge
+裁判员制度 | 裁判員制度 | lay judge system
+判决 | 判決 | judgment
+上诉 | 控訴 | appeal
+构成要件 | 構成要件 | elements of a crime
+违法性 | 違法性 | illegality
+责任能力 | 責任能力 | criminal capacity
+正当防卫 | 正当防衛 | self-defense
+紧急避险 | 緊急避難 | necessity
+行政处分 | 行政処分 | administrative disposition
+立法权 | 立法権 | legislative power
+行政权 | 行政権 | executive power
+司法权 | 司法権 | judicial power
+法律解释 | 法解釈 | legal interpretation
+类推解释 | 類推解釈 | analogical interpretation
+大陆法系 | 大陸法 | civil law system
+英美法系 | 英米法 | common law

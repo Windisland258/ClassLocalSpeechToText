@@ -79,6 +79,7 @@ class DecodeOptions:
     previous: dict[str, str] = field(default_factory=dict)  # last final text per language
     use_context: bool = True
     beam_size: int | None = None
+    topic: str = ""  # note title / course tag, e.g. "政治学史２"
 
 
 @dataclass
@@ -155,6 +156,27 @@ def is_hallucination(text: str, no_speech_prob: float, duration: float, speech_r
         return True
     if len(t) >= 10 and len(set(t.replace(" ", ""))) <= 2:
         return True
+    return False
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\s、。，,.!?！？「」『』《》（）()・/]", "", s or "").lower()
+
+
+def is_prompt_echo(text: str, prompt: str | None, hotwords: str | None) -> bool:
+    """Whisper repeats its prompt / hotword list on unclear audio (e.g. the old
+    「日本語の漢字の句読点で文字起こしをしています」). Drop such output."""
+    t = _norm(text)
+    if len(t) < 4:
+        return False
+    p = _norm(prompt or "")
+    if p and t in p:
+        return True
+    if hotwords:
+        words = {_norm(w) for w in re.split(r"[、,]", hotwords) if w.strip()}
+        pieces = [_norm(x) for x in re.split(r"[、,，\s]+", text) if x.strip()]
+        if len(pieces) >= 3 and sum(1 for x in pieces if x in words) >= 0.8 * len(pieces):
+            return True
     return False
 
 
@@ -331,30 +353,18 @@ class TranscriptionEngine:
                 pass
         return max(1, int(len(text.encode("utf-8")) / 2.2))
 
-    def _choose_language(self, audio: np.ndarray, mode: str, tracker: LanguageTracker) -> tuple[str | None, float]:
-        if mode in TARGET_LANGS:
-            return mode, 1.0
-        if mode == "auto":
-            return None, 0.0
-        dur = audio.size / SAMPLE_RATE
-        dom, dom_w = tracker.dominant()
-        if dur < 1.2 and tracker.confident():
-            return dom, dom_w
-        try:
-            _, _, all_probs = self.model.detect_language(audio)
-        except Exception:
-            logger.debug("detect_language failed", exc_info=True)
-            return (dom, dom_w) if tracker.observations else (None, 0.0)
-        probs = {code: float(p) for code, p in all_probs if code in TARGET_LANGS}
-        # Cantonese / Korean etc. leak probability from zh/ja; fold yue into zh
-        for code, p in all_probs:
-            if code == "yue":
+    @staticmethod
+    def _pick_from_probs(all_probs, tracker: LanguageTracker, dur: float) -> tuple[str, float]:
+        """Combine Whisper's language probabilities (restricted to zh/ja/en) with the lecture's
+        recent language; short utterances lean more on the context."""
+        probs = {code: float(p) for code, p in (all_probs or []) if code in TARGET_LANGS}
+        for code, p in all_probs or []:
+            if code == "yue":  # Cantonese leaks probability from Chinese
                 probs["zh"] = probs.get("zh", 0.0) + float(p)
         total = sum(probs.values()) or 1.0
         prior = tracker.prior()
-        # short utterances lean more on the lecture's current language
-        prior_power = 0.8 if dur < 3 else 0.4
-        score = {k: (probs.get(k, 0.0) / total + 1e-4) * (prior[k] ** prior_power) for k in TARGET_LANGS}
+        power = 0.8 if dur < 3 else 0.4
+        score = {k: (probs.get(k, 0.0) / total + 1e-4) * (prior[k] ** power) for k in TARGET_LANGS}
         z = sum(score.values())
         lang = max(score, key=score.get)
         return lang, score[lang] / z
@@ -397,35 +407,53 @@ class TranscriptionEngine:
 
     def _transcribe_locked(self, audio, opts: DecodeOptions, tracker: LanguageTracker, speech_ratio: float, fast: bool) -> Result | None:
         dur = audio.size / SAMPLE_RATE
+        mode = opts.language_mode
         with self._lock:
             model, plan = self.model, self.plan
-            lang, lang_conf = self._choose_language(audio, opts.language_mode, tracker)
-            hint_lang = lang or tracker.dominant()[0]
-            hotwords = glossary.build_hotwords(hint_lang, opts.domains, self.count_tokens, budget_tokens=60 if fast else 90)
+            dom, dom_w = tracker.dominant()
+            if mode in TARGET_LANGS:
+                lang, lang_conf = mode, 1.0
+            elif mode == "auto_cjk_en" and dur < 1.2 and tracker.confident():
+                lang, lang_conf = dom, dom_w  # too short to identify reliably: follow the lecture
+            else:
+                lang, lang_conf = None, 0.0  # let Whisper detect while encoding (no extra encoder pass)
+            hint_lang = lang or dom
+            hotwords = glossary.build_hotwords(hint_lang, opts.domains, self.count_tokens, budget_tokens=60 if fast else 90, topic=opts.topic)
             prev = opts.previous.get(hint_lang, "") if opts.use_context else ""
-            prompt = glossary.build_prompt(hint_lang, prev)
+            prompt = glossary.build_prompt(hint_lang, prev, opts.topic)
             beam = 1 if fast else (opts.beam_size or plan.beam_size)
-            segments, info = model.transcribe(
-                audio,
-                language=lang,
-                task="transcribe",
-                beam_size=beam,
-                best_of=max(1, beam),
-                temperature=[0.0] if fast else [0.0, 0.2, 0.4, 0.6],
-                compression_ratio_threshold=2.4,
-                log_prob_threshold=-1.0,
-                no_speech_threshold=0.6,
-                condition_on_previous_text=False,
-                initial_prompt=prompt or None,
-                hotwords=hotwords or None,
-                without_timestamps=True,
-                vad_filter=False,
-                suppress_blank=True,
-            )
-            segs = list(segments)
-        if lang is None:
-            lang = info.language if info.language in TARGET_LANGS else guess_language_from_text(" ".join(s.text for s in segs), "en")
-            lang_conf = float(info.language_probability or 0.0)
+
+            def run(language):
+                segments, info = model.transcribe(
+                    audio,
+                    language=language,
+                    task="transcribe",
+                    beam_size=beam,
+                    best_of=max(1, beam),
+                    temperature=[0.0] if fast else [0.0, 0.2, 0.4, 0.6],
+                    compression_ratio_threshold=2.4,
+                    log_prob_threshold=-1.0,
+                    no_speech_threshold=0.6,
+                    condition_on_previous_text=False,
+                    initial_prompt=prompt or None,
+                    hotwords=hotwords or None,
+                    without_timestamps=True,
+                    vad_filter=False,
+                    suppress_blank=True,
+                )
+                return list(segments), info
+
+            segs, info = run(lang)
+            if lang is None:
+                if mode == "auto_cjk_en":
+                    chosen, lang_conf = self._pick_from_probs(getattr(info, "all_language_probs", None), tracker, dur)
+                    if chosen != info.language:
+                        segs, info = run(chosen)  # rare: Whisper's pick disagreed with zh/ja/en + context
+                    lang = chosen
+                else:
+                    joined = " ".join(x.text for x in segs)
+                    lang = info.language if info.language in TARGET_LANGS else guess_language_from_text(joined, "en")
+                    lang_conf = float(info.language_probability or 0.0)
 
         texts, logps, nsp = [], [], []
         for s in segs:
@@ -440,7 +468,7 @@ class TranscriptionEngine:
         text = clean_text(joiner.join(t.strip() for t in texts), lang, opts.simplify_zh)
         avg_lp = float(np.mean(logps))
         max_nsp = float(np.max(nsp))
-        if is_hallucination(text, max_nsp, dur, speech_ratio):
+        if is_hallucination(text, max_nsp, dur, speech_ratio) or is_prompt_echo(text, prompt, hotwords):
             return None
         if lang == "zh" and KANA_RE.search(text):
             lang = "ja"
@@ -509,7 +537,7 @@ class TranscriptionEngine:
         counts: dict[str, int] = {}
         with self._lock:
             model, plan = self.model, self.plan
-            hotwords = glossary.build_hotwords(seed_lang, opts.domains, self.count_tokens)
+            hotwords = glossary.build_hotwords(seed_lang, opts.domains, self.count_tokens, topic=opts.topic)
             segments, info = model.transcribe(
                 audio,
                 language=lang,
@@ -517,7 +545,7 @@ class TranscriptionEngine:
                 vad_filter=True,
                 vad_parameters={"threshold": 0.45, "min_silence_duration_ms": 500, "speech_pad_ms": 300, "max_speech_duration_s": 25},
                 condition_on_previous_text=True,
-                initial_prompt=glossary.build_prompt(seed_lang),
+                initial_prompt=glossary.build_prompt(seed_lang, "", opts.topic) or None,
                 hotwords=hotwords or None,
                 multilingual=lang is None,
                 no_speech_threshold=0.6,
@@ -530,7 +558,7 @@ class TranscriptionEngine:
                 if opts.language_mode == "auto_cjk_en" and seg_lang not in TARGET_LANGS:
                     seg_lang = guess_language_from_text(s.text, "ja")
                 text = clean_text(s.text, seg_lang, opts.simplify_zh)
-                if is_hallucination(text, s.no_speech_prob, s.end - s.start, 1.0):
+                if is_hallucination(text, s.no_speech_prob, s.end - s.start, 1.0) or is_prompt_echo(text, None, hotwords):
                     if on_progress:
                         on_progress(float(s.end), total, None, s.start, s.end)
                     continue

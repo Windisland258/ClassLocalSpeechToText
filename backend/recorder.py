@@ -29,7 +29,7 @@ from .audio_capture import CaptureError, open_capture
 from .config import AUDIO_DIR, SAMPLE_RATE
 from .dsp import Preprocessor, level_dbfs
 from .events import bus
-from .glossary import glossary
+from .glossary import clean_topic, glossary
 from .recovery import Journal, WavAppender
 from .settings import settings
 from .transcriber import DecodeOptions, LanguageTracker, engine
@@ -467,16 +467,20 @@ class Recorder:
 
     def _decode_options(self) -> DecodeOptions:
         sess_mode = settings.get("language_mode")
+        topic = ""
         if self.session_id:
             s = db.get_session(self.session_id)
             if s and s.get("language_mode"):
                 sess_mode = s["language_mode"]
+            if s:
+                topic = clean_topic(s.get("title", ""), s.get("course", ""))
         return DecodeOptions(
             language_mode=sess_mode,
             simplify_zh=settings.get("simplify_zh"),
             domains=settings.get("glossary_domains"),
             previous=dict(self._previous),
             use_context=settings.get("use_context"),
+            topic=topic,
         )
 
     def _preview_interval(self) -> float:
@@ -544,7 +548,7 @@ class Recorder:
         )
         if self._journal is not None:
             self._journal.append(seg)
-        self._previous[res.language] = (self._previous.get(res.language, "") + res.text)[-240:]
+        self._previous[res.language] = (self._previous.get(res.language, "") + res.text)[-300:]
         glossary.observe(res.text, opts.domains)
         bus.publish("segment", session_id=sid, segment=seg)
 

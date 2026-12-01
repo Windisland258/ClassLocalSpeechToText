@@ -2,7 +2,6 @@
   "app.name": "ClassScribe",
   "app.tagline": "日・中・英 リアルタイム文字起こし",
   "app.window_title": "ClassScribe — 講義のリアルタイム文字起こし（日・中・英）",
-
   "sidebar.close": "サイドバーを閉じる",
   "sidebar.open": "ノート一覧を開く",
   "sidebar.new": "新しいノート",
@@ -12,7 +11,6 @@
   "sidebar.live": "録音中",
   "sidebar.segments": "{n} 文",
   "sidebar.delete": "このノートを削除",
-
   "engine.open_settings": "認識エンジンとハードウェア",
   "engine.waiting": "認識エンジンの読み込み待ち…",
   "engine.detecting": "ハードウェアを確認しています…",
@@ -24,17 +22,14 @@
   "engine.connecting": "{host} に接続しています…",
   "engine.threads": "{n} スレッド",
   "engine.fallback_tag": "GPU から自動切替",
-
   "session.title_ph": "ノートのタイトルを入力…",
   "session.course_ph": "授業名タグ（例：マクロ経済学／ゼミ／ECON101）",
   "session.default_title": "講義ノート {date}",
-
   "topbar.recog_lang": "音声認識の言語",
   "topbar.ui_lang": "表示言語",
   "topbar.overlay": "字幕ウィンドウを表示",
   "topbar.settings": "設定",
   "topbar.theme": "ライト／ダーク切替",
-
   "export.menu": "書き出し",
   "export.md": "Markdown ノート（タイムスタンプ付き .md）",
   "export.txt": "テキスト (.txt)",
@@ -50,7 +45,6 @@
   "export.filter_starred": "絞り込み：重要マークのみ",
   "export.note": "メモ：{value}",
   "export.starred_tag": "重要",
-
   "rec.start": "文字起こし開始",
   "rec.stop": "停止",
   "rec.stopping": "保存中…",
@@ -59,37 +53,29 @@
   "rec.device": "使用中の入力デバイス",
   "rec.level": "入力レベル（緑の点＝音声を検出）",
   "rec.background_hint": "バックグラウンドで録音中：他のアプリに切り替えても止まりません",
-
   "source.mic": "マイク",
   "source.loopback": "PC の音声",
-
   "quick.star": "重要マーク",
   "quick.marker": "見出しを挿入",
   "quick.flush": "ここで区切る",
-
   "recovery.open": "開く",
   "recovery.text": "前回中断された「{title}」を復元しました（{n} 文を補完、録音 {time}）。",
-
   "filter.all": "すべて",
   "filter.starred": "重要",
   "filter.search": "この講義内を検索…",
   "filter.autoscroll": "自動スクロール",
   "filter.no_results": "条件に一致する内容はありません",
-
   "lang.ja": "日本語",
   "lang.zh": "中国語",
   "lang.en": "英語",
   "lang.auto": "自動",
-
   "view.timeline": "一文ごと",
   "view.document": "文書",
   "view.group15": "15 秒ごとに段落",
   "view.group30": "30 秒ごとに段落",
   "view.group60": "60 秒ごとに段落",
   "view.group0": "段落に分けない",
-
   "player.label": "🔊 録音の再生（タイムスタンプをクリックでジャンプ）",
-
   "empty.title": "日・中・英の講義をリアルタイムで文字起こし",
   "empty.desc": "<strong>日本語・中国語・英語</strong> が混ざった講義でも自動で言語を判別します。録音は<strong>バックグラウンドで動作</strong>するので、PowerPoint や PDF、ブラウザに切り替えたり最小化しても止まりません。",
   "empty.tip_mic_t": "🎤 対面授業",
@@ -98,11 +84,9 @@
   "empty.tip_loop": "「PC の音声」を選ぶと、Zoom・Teams・動画など PC で再生中の音を直接録音します。",
   "empty.tip_file_t": "📁 録音ファイル",
   "empty.tip_file": ".m4a / .mp3 / .mp4 などをウィンドウにドラッグすると文字起こしします。",
-
   "partial.listening": "認識中…",
   "drop.title": "ここにドロップして文字起こし",
   "drop.formats": "MP3 / M4A / WAV / MP4 / WebM / FLAC などに対応",
-
   "settings.title": "設定",
   "settings.tab_audio": "音声",
   "settings.tab_engine": "認識エンジン",
@@ -129,11 +113,9 @@
   "settings.shortcuts": "<strong>ショートカット：</strong> <code>Ctrl + M</code> 最新の文に重要マーク ｜ <code>Ctrl + K</code> 見出しを挿入 ｜ 文字をクリックすると直接編集できます",
   "settings.backend_info": "オーディオ方式：{backends}",
   "settings.loopback_unsupported": "⚠ PC 音声を録音できる再生デバイスが見つかりません（Windows の WASAPI が必要です）。",
-
   "compute.auto": "自動（おすすめ）",
   "compute.gpu": "GPU で高速化",
   "compute.cpu": "CPU 省電力",
-
   "glossary.builtin": "内蔵用語集（日中英の経済学・学術用語）",
   "glossary.custom": "マイ用語集",
   "glossary.help": "1 行に 1 語。<code>中文 | 日本語 | English</code> の 3 言語対訳も可。<code>誤 => 正</code> と書くと自動で置き換えます。# で始まる行はコメントです。",
@@ -146,18 +128,14 @@
   "glossary.domain.econometrics": "計量経済学・統計",
   "glossary.domain.finance": "ファイナンス",
   "glossary.domain.business": "経営・会計",
-
   "common.done": "完了",
   "common.cancel": "キャンセル",
-
   "marker.title": "見出し・ポイントを挿入",
   "marker.label": "見出し",
   "marker.placeholder": "例：第 3 章 IS-LM モデル／期末試験に出る",
   "marker.insert": "挿入",
-
   "device.default_mic": "既定のマイク",
   "device.default_speaker": "既定の再生デバイス",
-
   "toast.stopping": "停止して最後の文を保存しています…",
   "toast.started_mic": "文字起こしを開始しました（マイク）。他のウィンドウに切り替えても大丈夫です",
   "toast.started_loopback": "文字起こしを開始しました（PC の音声）。他のウィンドウに切り替えても大丈夫です",
@@ -182,7 +160,6 @@
   "toast.no_audio_data": "マイクから 8 秒以上データが届いていません。ほかのアプリが使用中か、抜けていないか確認してください",
   "toast.asr_failed": "認識エラー：{error}",
   "toast.engine_reload_after_stop": "エンジン設定を保存しました。録音停止後に再読み込みします",
-
   "error.stop_recording_first": "先に録音を停止してください",
   "error.already_recording": "別の講義を録音中です。先に停止してください",
   "error.busy_stopping": "前の録音を保存中です。少しお待ちください",
@@ -195,20 +172,16 @@
   "error.bad_request": "リクエストが正しくありません",
   "error.engine_not_ready": "認識エンジンの準備ができていません",
   "error.bad_source": "入力ソースが正しくありません",
-
   "job.uploading": "{name} をアップロード中…",
   "job.preparing": "音声を準備しています…",
   "job.waiting_engine": "認識エンジンの準備を待っています…",
   "job.progress": "{n} 文を文字起こし済み（{cur} 秒 / {total} 秒）",
   "job.done": "文字起こし完了：{n} 文（主な言語 {lang}）",
   "job.failed": "文字起こしに失敗しました：{error}",
-
   "confirm.delete_session": "このノートと録音を削除しますか？",
-
   "doc.sent_tip": "クリックで重要マーカーを切り替え",
   "doc.grouped": "{n} 秒ごとに段落",
   "doc.continuous": "段落なし",
-
   "seg.note_prefix": "メモ：",
   "seg.delete": "削除",
   "seg.seek": "録音のこの位置へ",
@@ -216,9 +189,7 @@
   "seg.note": "メモを追加",
   "seg.copy": "コピー",
   "seg.note_ph": "メモを入力して Enter で保存…",
-
   "unit.seconds": "{n} 秒",
-
   "model.auto": "自動（ハードウェアに合わせて選択）",
   "model.desc.tiny": "最速・テスト用",
   "model.desc.base": "軽量・古いノート PC 向け",
@@ -226,13 +197,11 @@
   "model.desc.medium": "高精度・CPU ではやや遅い",
   "model.desc.large-v3-turbo": "高精度かつ高速・GPU 搭載 PC におすすめ",
   "model.desc.large-v3": "最高精度・大容量 VRAM が必要",
-
   "langmode.auto_cjk_en": "自動（日本語・中国語・英語）",
   "langmode.ja": "日本語中心（英語の用語はそのまま）",
   "langmode.zh": "中国語中心（英語の用語はそのまま）",
   "langmode.en": "英語",
   "langmode.auto": "自動（すべての言語）",
-
   "hw.detecting": "ハードウェアを確認しています…",
   "hw.cpu": "CPU",
   "hw.ram": "メモリ",
@@ -241,14 +210,12 @@
   "hw.apple_note": "Apple Silicon：CPU の int8（Apple Accelerate）で動作します",
   "hw.plan": "現在の構成",
   "hw.refresh": "再検出",
-
   "tier.gpu_high": "高性能（GPU・FP16）",
   "tier.gpu_mid": "GPU（INT8/FP16 混合）",
   "tier.gpu_low": "VRAM 少なめの GPU",
   "tier.cpu_balanced": "CPU バランス",
   "tier.cpu_lite": "CPU 軽量・省電力",
   "tier.cpu_fallback": "CPU（GPU から切替）",
-
   "overlay.title": "ClassScribe 字幕",
   "overlay.start": "開始",
   "overlay.stop": "停止",
@@ -265,5 +232,10 @@
   "overlay.hide": "字幕ウィンドウを隠す",
   "overlay.quit": "ClassScribe を終了",
   "overlay.quit_confirm": "録音中です。録音を停止して終了しますか？",
-  "overlay.source": "入力を切り替え"
+  "overlay.source": "入力を切り替え",
+  "tier.cpu_strong": "高性能 CPU（large-v3-turbo）",
+  "glossary.domain.politics": "政治学・政治思想史",
+  "glossary.domain.china_politics": "現代中国政治",
+  "glossary.domain.law": "法学",
+  "glossary.topic_tip": "ヒント：ノートのタイトルと授業名タグは認識の手がかりになります（例：「政治学史」「民法」）。同音異義語の誤りが大きく減ります。日本語だけの授業では認識言語を「日本語中心」にするとさらに正確です。"
 }

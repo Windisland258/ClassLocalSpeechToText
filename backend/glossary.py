@@ -23,14 +23,43 @@ from .config import CUSTOM_GLOSSARY_PATH, GLOSSARY_DIR
 
 logger = logging.getLogger("classscribe.glossary")
 
-DOMAIN_ORDER = ["classroom", "micro", "macro", "econometrics", "finance", "business"]
+DOMAIN_ORDER = ["classroom", "politics", "china_politics", "law", "micro", "macro", "econometrics", "finance", "business"]
 
-# Style seeds: show Whisper the expected punctuation and that English terms stay in Latin script.
-STYLE_SEEDS = {
-    "ja": "それでは授業を始めます。今日はGDPとインフレ率、それから需要曲線のシフトについて説明します。",
-    "zh": "好，我们开始上课。今天讲GDP、通货膨胀率，还有需求曲线的移动。",
-    "en": "Okay, let's get started. Today we'll talk about GDP, inflation, and shifts in the demand curve.",
+# Keywords in a note's title / course tag that say which subject glossaries matter most.
+DOMAIN_KEYWORDS = {
+    "politics": ["政治", "思想", "政策", "行政", "議会", "议会", "選挙", "选举", "国際関係", "国际关系", "politic", "government"],
+    "china_politics": ["中国", "中華", "中华", "台湾", "china", "chinese"],
+    "law": ["法", "憲", "宪", "刑", "訴訟", "诉讼", "契約", "合同", "law", "legal", "constitution"],
+    "micro": ["ミクロ", "微观", "micro", "経済", "经济", "econ"],
+    "macro": ["マクロ", "宏观", "macro", "経済", "经济", "econ", "金融政策"],
+    "econometrics": ["計量", "计量", "統計", "统计", "econometric", "statistic"],
+    "finance": ["金融", "ファイナンス", "投資", "投资", "finance", "invest"],
+    "business": ["経営", "经营", "会計", "会计", "商", "マーケ", "营销", "business", "account", "management"],
 }
+
+# Prompt prefix naming the lecture topic: strongest cue for choosing between homophones
+# (e.g. 国王/国語, 政党/正当, 講義/抗議) without inventing content the lecturer never said.
+TOPIC_PROMPT = {
+    "ja": "「{topic}」の講義。",
+    "zh": "《{topic}》课程。",
+    "en": "Lecture: {topic}.",
+}
+_DEFAULT_TITLE_RE = re.compile(r"^(课堂笔记|講義ノート|Lecture notes|Lecture)\s*[\d\-: ]*$", re.I)
+
+
+def clean_topic(title: str, course: str = "") -> str:
+    """Session title + course tag, minus auto-generated default titles."""
+    parts = []
+    for p in (course, title):
+        p = (p or "").strip()
+        if p and not _DEFAULT_TITLE_RE.match(p) and p not in parts:
+            parts.append(p)
+    return " / ".join(parts)[:60]
+
+
+def domains_for_topic(topic: str, domains: list[str]) -> list[str]:
+    low = (topic or "").lower()
+    return [d for d in domains if any(k.lower() in low for k in DOMAIN_KEYWORDS.get(d, []))]
 
 _FULLWIDTH_ALNUM = {c: c - 0xFEE0 for c in list(range(0xFF10, 0xFF1A)) + list(range(0xFF21, 0xFF3B)) + list(range(0xFF41, 0xFF5B))}
 _ACRONYM_RE = re.compile(r"\(([A-Za-z0-9&/\-\.]{2,10})\)")
@@ -156,14 +185,21 @@ class Glossary:
         domains: list[str],
         count_tokens: Callable[[str], int] | None = None,
         budget_tokens: int = 90,
+        topic: str = "",
     ) -> str:
         lang = lang if lang in ("ja", "zh", "en") else "en"
         sep = ", " if lang == "en" else "、"
+
+        def round_robin(ids: list[str]) -> list[Term]:
+            lists = [self._domains.get(d, []) for d in ids]
+            return [lst[i] for i in range(max((len(x) for x in lists), default=0)) for lst in lists if i < len(lst)]
+
         with self._lock:
             ordered: list[Term] = list(self._custom_terms)
-            # round-robin across the selected subject domains (generic classroom words last)
-            subject = [self._domains.get(d, []) for d in domains if d != "classroom"]
-            domain_terms = [lst[i] for i in range(max((len(x) for x in subject), default=0)) for lst in subject if i < len(lst)]
+            # subjects matching the lecture title first, then the other selected subjects, classroom words last
+            focus = domains_for_topic(topic, domains)
+            others = [d for d in domains if d not in focus and d != "classroom"]
+            domain_terms = round_robin(focus) + round_robin(others)
             if "classroom" in domains:
                 domain_terms += self._domains.get("classroom", [])
             recent_keys = list(reversed(self._recent.keys()))
@@ -185,12 +221,13 @@ class Glossary:
                 used += cost
         return sep.join(words)
 
-    def build_prompt(self, lang: str, previous_text: str = "") -> str:
+    def build_prompt(self, lang: str, previous_text: str = "", topic: str = "") -> str:
+        """Topic line + the last sentences actually spoken. Never a canned example sentence:
+        Whisper sometimes echoes its prompt verbatim on unclear audio."""
         prev = (previous_text or "").strip()
-        if prev:
-            limit = 200 if lang == "en" else 70
-            return prev[-limit:]
-        return STYLE_SEEDS.get(lang, "")
+        limit = 300 if lang == "en" else 120
+        head = TOPIC_PROMPT.get(lang, TOPIC_PROMPT["en"]).format(topic=topic) if topic else ""
+        return (head + prev[-limit:]).strip()
 
     # ---- post-correction
     def apply_rules(self, text: str) -> str:
