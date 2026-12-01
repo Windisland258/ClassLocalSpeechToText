@@ -194,7 +194,9 @@ class TranscriptionEngine:
         self.fallback_used = False
         self.download: dict[str, Any] | None = None
         self.preview_backend = "whisper"
-        self._sv = None  # optional SenseVoice recognizer for fast CPU drafts
+        self._sv = None  # optional SenseVoice recognizer for instant drafts
+        self._sv_by_lang: dict = {}
+        self._sv_lock = threading.Lock()
         self._ready = threading.Event()
         self.last_latency = 0.0
 
@@ -263,9 +265,11 @@ class TranscriptionEngine:
             with self._lock:
                 self.model = new_model
                 self.plan = plan
-            self._load_preview_engine(plan)
+            with self._sv_lock:
+                self._load_preview_engine(plan)
             self._ready.set()
             self._set("ready", "engine.ready", model=plan.model, device=plan.device.upper(), compute=plan.compute_type)
+            self.ensure_draft_model_async()
             return self.info
 
     def _ensure_files(self, model_id: str) -> Path:
@@ -321,27 +325,96 @@ class TranscriptionEngine:
         list(segs)
         return model
 
-    def _load_preview_engine(self, plan: InferencePlan) -> None:
-        """On CPU, use SenseVoice (if already downloaded) for sub-second draft subtitles."""
+    def _load_preview_engine(self, plan: InferencePlan | None = None) -> None:
+        """SenseVoice-Small (ONNX int8, ~0.1 s per sentence on a laptop CPU) produces the instant draft
+        text, like Word dictation's live words; Whisper then replaces it with the accurate version."""
         self._sv = None
+        self._sv_by_lang = {}
         self.preview_backend = "whisper"
-        if plan.device != "cpu" or not is_model_downloaded(PREVIEW_MODEL_ID):
+        if not is_model_downloaded(PREVIEW_MODEL_ID):
             return
         try:
-            import sherpa_onnx
+            import sherpa_onnx  # noqa: F401
 
+            self._sv = self._sv_recognizer("auto")
+            self.preview_backend = "sensevoice"
+        except Exception:
+            logger.info("SenseVoice draft engine not available", exc_info=True)
+
+    def _sv_recognizer(self, lang: str):
+        import sherpa_onnx
+
+        key = lang if lang in TARGET_LANGS else "auto"
+        rec = self._sv_by_lang.get(key)
+        if rec is None:
             d = MODELS_DIR / PREVIEW_MODEL_ID
-            self._sv = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
                 model=str(d / "model.int8.onnx"),
                 tokens=str(d / "tokens.txt"),
                 num_threads=2,
-                language="auto",
+                language=key,
                 use_itn=True,
                 debug=False,
             )
-            self.preview_backend = "sensevoice"
+            self._sv_by_lang[key] = rec
+        return rec
+
+    def ensure_draft_model_async(self) -> None:
+        """Fetch the 228 MB draft model in the background the first time (only if sherpa-onnx is installed)."""
+        if self._sv is not None or is_model_downloaded(PREVIEW_MODEL_ID):
+            return
+        try:
+            import sherpa_onnx  # noqa: F401
         except Exception:
-            logger.info("SenseVoice preview engine not available", exc_info=True)
+            return
+
+        def run() -> None:
+            try:
+                ensure_model_downloaded(PREVIEW_MODEL_ID)
+                with self._sv_lock:
+                    self._load_preview_engine()
+                bus.publish("engine", sticky=True, engine=self.info)
+            except Exception:
+                logger.info("Draft model download failed (live drafts fall back to Whisper)", exc_info=True)
+
+        threading.Thread(target=run, name="draft-model-dl", daemon=True).start()
+
+    @property
+    def has_quick_draft(self) -> bool:
+        return self._sv is not None
+
+    def quick_draft(self, audio: np.ndarray, opts: DecodeOptions, tracker: LanguageTracker) -> Result | None:
+        """Instant draft with SenseVoice. Independent of the Whisper lock, so drafts keep flowing while
+        Whisper is busy polishing the previous sentence."""
+        if self._sv is None:
+            return None
+        audio = audio[-SAMPLE_RATE * 15:]
+        mode = opts.language_mode
+        with self._sv_lock:
+            try:
+                rec = self._sv_recognizer(mode if mode in TARGET_LANGS else "auto")
+                stream = rec.create_stream()
+                stream.accept_waveform(SAMPLE_RATE, audio)
+                rec.decode_stream(stream)
+                raw = stream.result.text or ""
+                raw_lang = (getattr(stream.result, "lang", "") or "").strip("<|>").lower()
+            except Exception:
+                logger.debug("SenseVoice draft failed", exc_info=True)
+                return None
+        if mode in TARGET_LANGS:
+            lang = mode
+        elif KANA_RE.search(raw):
+            lang = "ja"
+        elif raw_lang in ("zh", "yue"):
+            lang = "zh"
+        elif raw_lang in TARGET_LANGS:
+            lang = raw_lang
+        else:
+            lang = tracker.dominant()[0]
+        text = clean_text(raw, lang, opts.simplify_zh)
+        if not text or PUNCT_ONLY.match(text):
+            return None
+        return Result(text, lang, 0.5)
 
     # ------------------------------------------------------------------ helpers
     def count_tokens(self, text: str) -> int:
@@ -401,7 +474,6 @@ class TranscriptionEngine:
         with self._lock:
             self.model, self.plan = m, plan
         self.fallback_used = True
-        self._load_preview_engine(plan)
         bus.publish("toast", level="warn", key="toast.gpu_fallback", error=err[:160])
         self._set("ready", "engine.ready", model=plan.model, device="CPU", compute=plan.compute_type)
 
@@ -483,19 +555,7 @@ class TranscriptionEngine:
             return None
         audio = audio[-SAMPLE_RATE * 12:]
         if self._sv is not None:
-            try:
-                stream = self._sv.create_stream()
-                stream.accept_waveform(SAMPLE_RATE, audio)
-                self._sv.decode_stream(stream)
-                raw = stream.result.text or ""
-                raw_lang = (getattr(stream.result, "lang", "") or "").strip("<|>").lower()
-                lang = opts.language_mode if opts.language_mode in TARGET_LANGS else (
-                    "ja" if KANA_RE.search(raw) else ("zh" if raw_lang in ("zh", "yue") else raw_lang if raw_lang in TARGET_LANGS else tracker.dominant()[0])
-                )
-                text = clean_text(raw, lang, opts.simplify_zh)
-                return Result(text, lang, 0.5) if text and not PUNCT_ONLY.match(text) else None
-            except Exception:
-                logger.debug("SenseVoice preview failed", exc_info=True)
+            return self.quick_draft(audio, opts, tracker)
         mode = opts.language_mode
         if mode == "auto_cjk_en":
             fixed = DecodeOptions(**{**opts.__dict__, "language_mode": tracker.dominant()[0]}) if tracker.observations else opts

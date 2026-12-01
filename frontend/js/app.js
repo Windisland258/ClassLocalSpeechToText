@@ -382,7 +382,7 @@ function buildDocumentViewHtml(segs) {
           const space = prev && /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(txt);
           prev = txt;
           if (s.note) notes.push(s.note);
-          return `${space ? " " : ""}<span class="doc-sent${s.is_starred ? " starred" : ""}" data-doc-star="${s.id}" title="${escapeHtml(t("doc.sent_tip"))}">${escapeHtml(txt)}</span>`;
+          return `${space ? " " : ""}<span class="doc-sent${s.is_starred ? " starred" : ""}${s._draft ? " refining" : ""}" data-doc-star="${s.id}" title="${escapeHtml(t("doc.sent_tip"))}">${escapeHtml(txt)}</span>`;
         })
         .join("");
       const notesHtml = notes.map((n) => `<div class="doc-para-note">${escapeHtml(t("seg.note_prefix"))}${escapeHtml(n)}</div>`).join("");
@@ -414,7 +414,7 @@ function buildSegmentHtml(seg) {
   }
   const cls = LANG_CLS[seg.language] || "";
   return `
-    <article class="segment-card ${seg.is_starred ? "starred" : ""}" data-seg-id="${seg.id}">
+    <article class="segment-card ${seg.is_starred ? "starred" : ""} ${seg._draft ? "draft" : ""}" data-seg-id="${seg.id}">
       <div class="segment-header">
         <div class="segment-meta">
           <button class="timestamp-btn" data-seek="${seg.start_time}" title="${escapeHtml(t("seg.seek"))}">${formatTime(seg.start_time)}</button>
@@ -427,7 +427,7 @@ function buildSegmentHtml(seg) {
           <button class="seg-act-btn" data-del-seg="${seg.id}" title="${escapeHtml(t("seg.delete"))}">🗑</button>
         </div>
       </div>
-      <div class="segment-text" contenteditable="true" spellcheck="false" data-edit-seg="${seg.id}">${escapeHtml(seg.text)}</div>
+      <div class="segment-text" contenteditable="${seg._draft ? "false" : "true"}" spellcheck="false" data-edit-seg="${seg.id}">${escapeHtml(seg.text)}</div>
       <div class="segment-note-box ${seg.note ? "" : "hidden"}" data-note-box="${seg.id}">
         <span>📝</span>
         <input type="text" class="segment-note-input" data-note-input="${seg.id}" value="${escapeHtml(seg.note || "")}" placeholder="${escapeHtml(t("seg.note_ph"))}" />
@@ -693,6 +693,22 @@ function handleEvent(ev) {
       break;
     case "segment_updated":
       upsertSegment(ev.segment, false);
+      break;
+    case "draft": {
+      // instant SenseVoice text; replaced in place when Whisper's accurate version (same id) arrives
+      const sess = state.currentSession;
+      if (!sess || ev.session_id !== sess.id) break;
+      const existing = sess.segments.find((s) => s.id === ev.segment.id);
+      if (existing && !existing._draft) break; // final already there
+      upsertSegment({ ...ev.segment, _draft: true }, true);
+      el("partialBubble").classList.add("hidden");
+      break;
+    }
+    case "draft_drop":
+      if (state.currentSession && ev.session_id === state.currentSession.id) {
+        state.currentSession.segments = state.currentSession.segments.filter((s) => s.id !== ev.segment_id || !s._draft);
+        renderTranscript();
+      }
       break;
     case "stopped":
       el("partialBubble").classList.add("hidden");

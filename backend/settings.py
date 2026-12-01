@@ -23,8 +23,8 @@ DEFAULTS: dict[str, Any] = {
     "gain_db": 0.0,  # manual pre-gain, -12..+24
     "auto_gain": True,
     "noise_reduction": False,  # mic only; off by default (Whisper copes well with steady noise)
-    "pause_sec": 0.6,  # silence needed to end a sentence
-    "max_sentence_sec": 15.0,
+    "pause_sec": 0.5,  # silence needed to end a sentence
+    "max_sentence_sec": 12.0,
     # Recognition
     "compute_mode": "auto",  # auto | gpu | cpu
     "model": "auto",  # auto | <whisper model id>
@@ -81,6 +81,11 @@ class Settings:
             raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
             # v0.67: new subject glossaries are switched on for people who never customised the list
             old_default = {"classroom", "micro", "macro", "econometrics", "finance", "business"}
+            # faster sentence turnaround: move untouched old defaults (0.6 s / 15 s) to the new ones
+            if raw.get("pause_sec") == 0.6:
+                raw["pause_sec"] = DEFAULTS["pause_sec"]
+            if raw.get("max_sentence_sec") == 15.0:
+                raw["max_sentence_sec"] = DEFAULTS["max_sentence_sec"]
             if set(raw.get("glossary_domains") or []) == old_default:
                 raw["glossary_domains"] = DEFAULTS["glossary_domains"]
             self._apply(raw, save=False, notify=False)

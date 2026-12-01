@@ -57,6 +57,10 @@ if defined BUNDLE_MODEL (
     ) else (
         echo [WARN] models\%BUNDLE_MODEL% not found - start the app once to download it, then rebuild.
     )
+    if exist "models\sensevoice-small\model.int8.onnx" (
+        echo Bundling instant-draft model sensevoice-small ...
+        xcopy /e /i /y "models\sensevoice-small" "dist\ClassScribe\models\sensevoice-small" >nul
+    )
 )
 
 echo [5/5] Self-check (packaged exe) and zip ...

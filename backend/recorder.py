@@ -176,8 +176,10 @@ class Recorder:
         self._capture = None
         self._in_q: queue.Queue = queue.Queue()
         self._asr_q: queue.Queue = queue.Queue()
+        self._draft_q: queue.Queue = queue.Queue()
         self._pipeline_thread: threading.Thread | None = None
         self._asr_thread: threading.Thread | None = None
+        self._draft_thread: threading.Thread | None = None
         self._running = threading.Event()
         self._preview_req: tuple[np.ndarray, int] | None = None
         self._preview_lock = threading.Lock()
@@ -255,8 +257,10 @@ class Recorder:
             self.state = "recording"
             self._pipeline_thread = threading.Thread(target=self._pipeline_loop, name="rec-pipeline", daemon=True)
             self._asr_thread = threading.Thread(target=self._asr_loop, name="rec-asr", daemon=True)
+            self._draft_thread = threading.Thread(target=self._draft_loop, name="rec-draft", daemon=True)
             self._pipeline_thread.start()
             self._asr_thread.start()
+            self._draft_thread.start()
             power.keep_awake(True)
             power.set_high_priority(True)
             settings.update(source=self.source)
@@ -395,11 +399,11 @@ class Recorder:
         self._wav.write(pcm)
         self._produced_since_resume += x.size
         for utt in self._segmenter.feed(x):
-            self._asr_q.put(("final", utt))
+            self._emit_final(utt)
             with self._preview_lock:
                 self._preview_req = None
         now = time.monotonic()
-        if now - self._last_preview_snap >= 0.3:
+        if now - self._last_preview_snap >= (0.2 if engine.has_quick_draft else 0.3):
             cur = self._segmenter.current_audio()
             if cur is not None:
                 self._last_preview_snap = now
@@ -452,7 +456,7 @@ class Recorder:
                 if self._segmenter is not None:
                     u = self._segmenter.flush()
                     if u is not None:
-                        self._asr_q.put(("final", u))
+                        self._emit_final(u)
                     with self._preview_lock:
                         self._preview_req = None
             if now - self._last_status_pub > 1.0:
@@ -462,8 +466,17 @@ class Recorder:
         if self._segmenter is not None:
             u = self._segmenter.flush()
             if u is not None:
-                self._asr_q.put(("final", u))
-        self._asr_q.put(("end", None))
+                self._emit_final(u)
+        self._asr_q.put(("end", None, None))
+        self._draft_q.put(("end", None, None))
+
+    def _emit_final(self, utt: Utterance) -> None:
+        """Sentence finished: instant draft (SenseVoice) and accurate final (Whisper) run in parallel.
+        Both use the same id, so the final simply replaces the draft in the UI."""
+        seg_id = db.new_segment_id()
+        if engine.has_quick_draft and settings.get("fast_preview"):
+            self._draft_q.put(("draft", utt, seg_id))
+        self._asr_q.put(("final", utt, seg_id))
 
     def _decode_options(self) -> DecodeOptions:
         sess_mode = settings.get("language_mode")
@@ -495,16 +508,16 @@ class Recorder:
         sid = self.session_id
         while True:
             try:
-                kind, utt = self._asr_q.get(timeout=0.15)
+                kind, utt, seg_id = self._asr_q.get(timeout=0.15)
             except queue.Empty:
-                kind, utt = None, None
+                kind, utt, seg_id = None, None, None
             if kind == "end":
                 break
             if kind == "final" and utt is not None:
-                self._handle_final(sid, utt)
+                self._handle_final(sid, utt, seg_id)
                 continue
-            # idle: maybe produce a draft subtitle for the sentence in progress
-            if not settings.get("fast_preview") or not engine.is_ready() or self.state != "recording":
+            # idle and no SenseVoice: produce Whisper draft subtitles for the sentence in progress
+            if engine.has_quick_draft or not settings.get("fast_preview") or not engine.is_ready() or self.state != "recording":
                 continue
             now = time.monotonic()
             if now - last_preview < self._preview_interval():
@@ -523,7 +536,55 @@ class Recorder:
             if res and res.text and self._asr_q.empty():
                 bus.publish("partial", session_id=sid, text=res.text, language=res.language, start_time=round((start_sample) / SAMPLE_RATE, 2))
 
-    def _handle_final(self, sid: str | None, utt: Utterance) -> None:
+    def _draft_loop(self) -> None:
+        """Word-dictation-like live text: re-decodes the sentence being spoken every ~0.25 s with
+        SenseVoice and shows an instant draft of each finished sentence until Whisper's version arrives."""
+        sid = self.session_id
+        last = 0.0
+        while True:
+            try:
+                kind, utt, seg_id = self._draft_q.get(timeout=0.05)
+            except queue.Empty:
+                kind, utt, seg_id = None, None, None
+            if kind == "end":
+                break
+            if kind == "draft" and utt is not None:
+                res = engine.quick_draft(utt.audio, self._decode_options(), self._tracker)
+                if res is not None:
+                    bus.publish(
+                        "draft",
+                        session_id=sid,
+                        segment={
+                            "id": seg_id,
+                            "session_id": sid,
+                            "start_time": round(utt.start_sample / SAMPLE_RATE, 2),
+                            "end_time": round(utt.end_sample / SAMPLE_RATE, 2),
+                            "text": res.text,
+                            "language": res.language,
+                            "is_starred": 0,
+                            "is_marker": 0,
+                            "note": "",
+                            "created_at": time.time(),
+                        },
+                    )
+                bus.publish("partial", session_id=sid, text="", language="", start_time=0)
+                continue
+            if not engine.has_quick_draft or not settings.get("fast_preview") or self.state != "recording":
+                continue
+            now = time.monotonic()
+            if now - last < 0.25:
+                continue
+            with self._preview_lock:
+                req, self._preview_req = self._preview_req, None
+            if req is None:
+                continue
+            last = now
+            audio, start_sample = req
+            res = engine.quick_draft(audio, self._decode_options(), self._tracker)
+            if res and res.text:
+                bus.publish("partial", session_id=sid, text=res.text, language=res.language, start_time=round(start_sample / SAMPLE_RATE, 2))
+
+    def _handle_final(self, sid: str | None, utt: Utterance, seg_id: str | None = None) -> None:
         opts = self._decode_options()
         if self._asr_q.qsize() >= 2:
             opts.beam_size = 1  # catch up when the machine is falling behind
@@ -533,8 +594,11 @@ class Recorder:
             logger.exception("Transcription failed")
             bus.publish("toast", level="error", key="toast.asr_failed", error=str(exc)[:200])
             res = None
-        bus.publish("partial", session_id=sid, text="", language="", start_time=0)
+        if not engine.has_quick_draft:
+            bus.publish("partial", session_id=sid, text="", language="", start_time=0)
         if res is None or not sid:
+            if seg_id:
+                bus.publish("draft_drop", session_id=sid, segment_id=seg_id)
             return
         start = utt.start_sample / SAMPLE_RATE
         end = utt.end_sample / SAMPLE_RATE
@@ -545,6 +609,7 @@ class Recorder:
             text=res.text,
             language=res.language,
             confidence=res.confidence,
+            seg_id=seg_id,
         )
         if self._journal is not None:
             self._journal.append(seg)
@@ -559,6 +624,8 @@ class Recorder:
             self._pipeline_thread.join(timeout=10)
         if self._asr_thread:
             self._asr_thread.join(timeout=170)
+        if self._draft_thread:
+            self._draft_thread.join(timeout=5)
         with self._lock:
             duration = self.elapsed_sec()
             if self._wav is not None:

@@ -39,7 +39,7 @@ run.bat web        :: 局域网模式（声音仍在这台电脑上采集，平�
 ```
 
 装有 NVIDIA 显卡时，`run.bat` 会额外安装 `requirements-gpu.txt`（cuBLAS + cuDNN 的 pip 包，不需要装 CUDA Toolkit）。
-如果 `models\sensevoice-small` 存在并且装了 `sherpa-onnx`，CPU 模式下的“识别中”临时字幕会改用它，0.5 秒内出字。
+**像 Word 听写一样的实时出字**：说话时 SenseVoice-Small 每 0.25 秒刷新一次临时字幕；一句话说完，立刻先显示它的草稿（虚线框），同时 Whisper 在后台精校，几秒后用准确版本原地替换。SenseVoice 和 Whisper 在两个线程里并行，互不等待。首次使用会自动下载 SenseVoice（228 MB），打包时会一起打进去。
 
 ## 打包给朋友
 

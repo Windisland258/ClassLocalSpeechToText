@@ -64,7 +64,7 @@ class Overlay:
         self.root = root
         self.hooks = hooks
         self.visible = False
-        self.lines: deque[tuple[str, str]] = deque(maxlen=5)
+        self.lines: deque[list] = deque(maxlen=6)  # [segment_id, lang, text, is_draft]
         self.partial: tuple[str, str] = ("", "")
         self.rec_state = "idle"
         self.rec_session: str | None = None
@@ -237,7 +237,7 @@ class Overlay:
             msg = _t("overlay.engine_loading") if not engine.is_ready() else _t("overlay.idle_hint")
             t.insert("end", msg, "hint")
             rows = 1
-        for i, (lang, text) in enumerate(lines):
+        for i, (_sid, lang, text, _draft) in enumerate(lines):
             newest = i == len(lines) - 1 and not has_partial
             if rows:
                 t.insert("end", "\n")
@@ -381,12 +381,26 @@ class Overlay:
 
     def _handle(self, ev: dict[str, Any]) -> bool:
         typ = ev.get("type")
-        if typ == "segment":
+        if typ in ("segment", "draft"):
             seg = ev.get("segment") or {}
             if ev.get("session_id") == self.rec_session and not seg.get("is_marker") and seg.get("text"):
-                self.lines.append((seg.get("language", ""), seg["text"]))
-                self.partial = ("", "")
+                draft = typ == "draft"
+                for item in self.lines:
+                    if seg.get("id") and item[0] == seg.get("id"):  # Whisper's accurate text replaces the draft
+                        if draft and not item[3]:
+                            return False  # a late draft must never overwrite the final text
+                        item[1], item[2], item[3] = seg.get("language", ""), seg["text"], draft
+                        return True
+                self.lines.append([seg.get("id"), seg.get("language", ""), seg["text"], draft])
+                if draft:
+                    self.partial = ("", "")
                 return True
+        elif typ == "draft_drop":
+            before = len(self.lines)
+            kept = [x for x in self.lines if x[0] != ev.get("segment_id")]
+            self.lines.clear()
+            self.lines.extend(kept)
+            return len(kept) != before
         elif typ == "partial":
             if ev.get("session_id") == self.rec_session or not ev.get("text"):
                 self.partial = (ev.get("language", ""), ev.get("text", ""))
