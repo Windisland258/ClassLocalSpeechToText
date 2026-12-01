@@ -1,0 +1,45 @@
+# Business & Accounting / 経営・会計 / 商科与会计
+会计 | 会計 | accounting
+资产负债表 | 貸借対照表 | balance sheet (B/S)
+损益表 | 損益計算書 | income statement (P/L)
+现金流量表 | キャッシュ・フロー計算書 | cash flow statement
+资产 | 資産 | assets
+负债 | 負債 | liabilities
+净资产 | 純資産 | net assets
+所有者权益 | 自己資本 | equity
+营业收入 | 売上高 | revenue
+营业利润 | 営業利益 | operating income
+净利润 | 当期純利益 | net income
+毛利率 | 売上総利益率 | gross margin
+净资产收益率 | 自己資本利益率 | return on equity (ROE)
+总资产收益率 | 総資産利益率 | return on assets (ROA)
+折旧 | 減価償却 | depreciation
+损益平衡点 | 損益分岐点 | break-even point
+经营战略 | 経営戦略 | business strategy
+竞争优势 | 競争優位 | competitive advantage
+五力模型 | ファイブフォース分析 | Porter's five forces
+SWOT分析 | SWOT分析 | SWOT analysis
+价值链 | バリューチェーン | value chain
+市场营销 | マーケティング | marketing
+营销组合 | マーケティング・ミックス | marketing mix (4P)
+市场细分 | セグメンテーション | segmentation
+目标市场 | ターゲティング | targeting
+市场定位 | ポジショニング | positioning
+品牌 | ブランド | brand
+供应链 | サプライチェーン | supply chain
+公司治理 | コーポレート・ガバナンス | corporate governance
+股东 | 株主 | shareholder
+利益相关者 | ステークホルダー | stakeholder
+企业社会责任 | 企業の社会的責任 | corporate social responsibility (CSR)
+ESG投资 | ESG投資 | ESG investing
+可持续发展目标 | 持続可能な開発目標 | Sustainable Development Goals (SDGs)
+创新 | イノベーション | innovation
+创业 | 起業 | entrepreneurship
+并购 | M&A | mergers and acquisitions (M&A)
+首次公开募股 | 新規株式公開 | initial public offering (IPO)
+关键绩效指标 | 重要業績評価指標 | key performance indicator (KPI)
+人力资源管理 | 人的資源管理 | human resource management (HRM)
+组织行为 | 組織行動 | organizational behavior
+终身雇佣 | 終身雇用 | lifetime employment
+年功序列 | 年功序列 | seniority-based wages
+系列企业 | 系列 | keiretsu

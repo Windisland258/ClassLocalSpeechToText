@@ -1,0 +1,43 @@
+# General academic & classroom words / 授業でよく使う言葉 / 课堂与学术常用词
+教授 | 教授 | professor
+讲义 | レジュメ | handout
+课件 | スライド | slides
+期中考试 | 中間試験 | midterm exam
+期末考试 | 期末試験 | final exam
+报告 | レポート | report
+作业 | 課題 | assignment
+提交截止日期 | 提出期限 | deadline
+学分 | 単位 | credit
+出勤 | 出席 | attendance
+研讨课 | ゼミ | seminar
+毕业论文 | 卒業論文 | graduation thesis
+参考文献 | 参考文献 | references
+教科书 | 教科書 | textbook
+图表 | 図表 | figure
+横轴 | 横軸 | horizontal axis
+纵轴 | 縦軸 | vertical axis
+斜率 | 傾き | slope
+函数 | 関数 | function
+导数 | 微分 | derivative
+偏导数 | 偏微分 | partial derivative
+积分 | 積分 | integral
+最优化 | 最適化 | optimization
+约束条件 | 制約条件 | constraint
+假设 | 仮定 | assumption
+模型 | モデル | model
+定义 | 定義 | definition
+命题 | 命題 | proposition
+证明 | 証明 | proof
+例题 | 例題 | example
+练习题 | 演習問題 | exercise
+实证分析 | 実証分析 | empirical analysis
+规范分析 | 規範分析 | normative analysis
+其他条件不变 | 他の条件を一定として | ceteris paribus
+也就是说 | つまり | in other words
+例如 | 例えば | for example
+总结 | まとめ | summary
+下周 | 来週 | next week
+上节课 | 前回の授業 | last class
+Zoom | Zoom | Zoom
+Teams | Teams | Microsoft Teams
+Moodle | Moodle | Moodle

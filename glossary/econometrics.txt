@@ -1,0 +1,63 @@
+# Econometrics & Statistics / 計量経済学・統計 / 计量经济学与统计
+计量经济学 | 計量経済学 | econometrics
+回归分析 | 回帰分析 | regression analysis
+最小二乘法 | 最小二乗法 | ordinary least squares (OLS)
+被解释变量 | 被説明変数 | dependent variable
+解释变量 | 説明変数 | explanatory variable
+误差项 | 誤差項 | error term
+残差 | 残差 | residual
+系数 | 係数 | coefficient
+截距 | 切片 | intercept
+决定系数 | 決定係数 | R-squared
+调整后R方 | 自由度修正済み決定係数 | adjusted R-squared
+标准误 | 標準誤差 | standard error
+t检验 | t検定 | t-test
+F检验 | F検定 | F-test
+p值 | p値 | p-value
+置信区间 | 信頼区間 | confidence interval
+显著性水平 | 有意水準 | significance level
+原假设 | 帰無仮説 | null hypothesis
+备择假设 | 対立仮説 | alternative hypothesis
+无偏性 | 不偏性 | unbiasedness
+一致性 | 一致性 | consistency
+最优线性无偏估计 | 最良線形不偏推定量 | BLUE
+高斯-马尔可夫定理 | ガウス＝マルコフの定理 | Gauss-Markov theorem
+异方差 | 不均一分散 | heteroskedasticity
+序列相关 | 系列相関 | serial correlation
+自相关 | 自己相関 | autocorrelation
+多重共线性 | 多重共線性 | multicollinearity
+内生性 | 内生性 | endogeneity
+遗漏变量偏误 | 欠落変数バイアス | omitted variable bias
+工具变量 | 操作変数 | instrumental variable (IV)
+两阶段最小二乘 | 二段階最小二乗法 | two-stage least squares (2SLS)
+面板数据 | パネルデータ | panel data
+固定效应 | 固定効果 | fixed effects
+随机效应 | 変量効果 | random effects
+豪斯曼检验 | ハウスマン検定 | Hausman test
+双重差分 | 差の差分析 | difference-in-differences (DID)
+断点回归 | 回帰不連続デザイン | regression discontinuity design (RDD)
+倾向得分匹配 | 傾向スコアマッチング | propensity score matching
+随机对照试验 | ランダム化比較試験 | randomized controlled trial (RCT)
+因果推断 | 因果推論 | causal inference
+虚拟变量 | ダミー変数 | dummy variable
+时间序列 | 時系列 | time series
+平稳性 | 定常性 | stationarity
+单位根 | 単位根 | unit root
+协整 | 共和分 | cointegration
+自回归 | 自己回帰 | autoregressive model (AR)
+向量自回归 | ベクトル自己回帰 | vector autoregression (VAR)
+最大似然估计 | 最尤推定 | maximum likelihood estimation (MLE)
+Logit模型 | ロジット・モデル | logit model
+Probit模型 | プロビット・モデル | probit model
+期望值 | 期待値 | expected value
+方差 | 分散 | variance
+协方差 | 共分散 | covariance
+相关系数 | 相関係数 | correlation coefficient
+正态分布 | 正規分布 | normal distribution
+中心极限定理 | 中心極限定理 | central limit theorem
+大数定律 | 大数の法則 | law of large numbers
+样本 | 標本 | sample
+总体 | 母集団 | population
+Stata | Stata | Stata
+R语言 | R言語 | R
+Python | Python | Python

@@ -1,0 +1,12 @@
+services:
+  classscribe:
+    build: .
+    container_name: classscribe
+    ports:
+      - "8765:8765"
+    environment:
+      - CLASSSCRIBE_HOME=/app
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    restart: unless-stopped

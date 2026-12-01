@@ -1,0 +1,64 @@
+# Macroeconomics / マクロ経済学 / 宏观经济学
+国内生产总值 | 国内総生産 | gross domestic product (GDP)
+国民生产总值 | 国民総生産 | gross national product (GNP)
+名义GDP | 名目GDP | nominal GDP
+实际GDP | 実質GDP | real GDP
+GDP平减指数 | GDPデフレーター | GDP deflator
+消费者物价指数 | 消費者物価指数 | consumer price index (CPI)
+通货膨胀 | インフレーション | inflation
+通货膨胀率 | インフレ率 | inflation rate
+通货紧缩 | デフレーション | deflation
+滞胀 | スタグフレーション | stagflation
+失业率 | 失業率 | unemployment rate
+自然失业率 | 自然失業率 | natural rate of unemployment
+菲利普斯曲线 | フィリップス曲線 | Phillips curve
+奥肯定律 | オークンの法則 | Okun's law
+总需求 | 総需要 | aggregate demand (AD)
+总供给 | 総供給 | aggregate supply (AS)
+IS-LM模型 | IS-LMモデル | IS-LM model
+蒙代尔-弗莱明模型 | マンデル＝フレミング・モデル | Mundell-Fleming model
+乘数效应 | 乗数効果 | multiplier effect
+边际消费倾向 | 限界消費性向 | marginal propensity to consume (MPC)
+边际储蓄倾向 | 限界貯蓄性向 | marginal propensity to save (MPS)
+凯恩斯 | ケインズ | Keynes
+有效需求 | 有効需要 | effective demand
+流动性陷阱 | 流動性の罠 | liquidity trap
+挤出效应 | クラウディング・アウト | crowding out
+货币政策 | 金融政策 | monetary policy
+财政政策 | 財政政策 | fiscal policy
+中央银行 | 中央銀行 | central bank
+日本银行 | 日本銀行 | Bank of Japan (BOJ)
+美联储 | 連邦準備制度 | Federal Reserve (Fed)
+政策利率 | 政策金利 | policy rate
+量化宽松 | 量的緩和 | quantitative easing (QE)
+负利率 | マイナス金利 | negative interest rate
+收益率曲线控制 | イールドカーブ・コントロール | yield curve control (YCC)
+货币供应量 | マネーストック | money supply
+基础货币 | マネタリーベース | monetary base
+货币乘数 | 貨幣乗数 | money multiplier
+名义利率 | 名目金利 | nominal interest rate
+实际利率 | 実質金利 | real interest rate
+费雪方程式 | フィッシャー方程式 | Fisher equation
+泰勒规则 | テイラー・ルール | Taylor rule
+经济增长 | 経済成長 | economic growth
+索洛模型 | ソロー・モデル | Solow model
+稳态 | 定常状態 | steady state
+全要素生产率 | 全要素生産性 | total factor productivity (TFP)
+人力资本 | 人的資本 | human capital
+资本积累 | 資本蓄積 | capital accumulation
+经济周期 | 景気循環 | business cycle
+潜在产出 | 潜在GDP | potential output
+产出缺口 | GDPギャップ | output gap
+国际收支 | 国際収支 | balance of payments
+经常账户 | 経常収支 | current account
+贸易顺差 | 貿易黒字 | trade surplus
+贸易逆差 | 貿易赤字 | trade deficit
+汇率 | 為替レート | exchange rate
+日元贬值 | 円安 | yen depreciation
+日元升值 | 円高 | yen appreciation
+购买力平价 | 購買力平価 | purchasing power parity (PPP)
+比较优势 | 比較優位 | comparative advantage
+政府债务 | 政府債務 | government debt
+基本财政收支 | プライマリーバランス | primary balance
+李嘉图等价 | リカードの等価定理 | Ricardian equivalence
+动态随机一般均衡 | 動学的確率的一般均衡 | DSGE model

@@ -1,0 +1,2 @@
+# Optional: sub-second draft captions on CPU-only laptops (uses models/sensevoice-small if present)
+sherpa-onnx>=1.10.0

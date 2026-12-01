@@ -1,0 +1,16 @@
+# ClassScribe — core runtime
+faster-whisper>=1.2.0
+ctranslate2>=4.5.0
+onnxruntime>=1.17          # Silero VAD
+numpy>=1.26
+fastapi>=0.115
+uvicorn[standard]>=0.32
+python-multipart>=0.0.12
+pydantic>=2.9
+python-docx>=1.1.2
+zhconv>=1.4.3
+psutil>=5.9
+# audio capture (background threads, WASAPI loopback on Windows)
+PyAudioWPatch>=0.2.12.7; sys_platform == "win32"
+soundcard>=0.4.6
+sounddevice>=0.5

@@ -1,0 +1,5 @@
+# Optional: NVIDIA GPU acceleration on Windows (CTranslate2 needs CUDA 12 cuBLAS + cuDNN 9).
+# Installing these wheels is enough — no system-wide CUDA toolkit is required.
+# If GPU initialisation still fails, ClassScribe falls back to CPU automatically.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

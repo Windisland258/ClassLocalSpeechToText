@@ -1,0 +1,46 @@
+# Finance / ファイナンス / 金融学
+金融市场 | 金融市場 | financial market
+资产定价 | 資産価格理論 | asset pricing
+资本资产定价模型 | 資本資産価格モデル | capital asset pricing model (CAPM)
+贝塔系数 | ベータ値 | beta
+风险溢价 | リスク・プレミアム | risk premium
+无风险利率 | 無リスク金利 | risk-free rate
+有效市场假说 | 効率的市場仮説 | efficient market hypothesis (EMH)
+投资组合 | ポートフォリオ | portfolio
+分散投资 | 分散投資 | diversification
+现代投资组合理论 | 現代ポートフォリオ理論 | modern portfolio theory
+夏普比率 | シャープ・レシオ | Sharpe ratio
+收益率 | 収益率 | rate of return
+现值 | 現在価値 | present value (PV)
+净现值 | 正味現在価値 | net present value (NPV)
+内部收益率 | 内部収益率 | internal rate of return (IRR)
+折现率 | 割引率 | discount rate
+复利 | 複利 | compound interest
+债券 | 債券 | bond
+国债 | 国債 | government bond (JGB)
+到期收益率 | 利回り | yield to maturity
+久期 | デュレーション | duration
+信用风险 | 信用リスク | credit risk
+信用评级 | 格付け | credit rating
+股票 | 株式 | stock
+股息 | 配当 | dividend
+市盈率 | 株価収益率 | price-earnings ratio (PER)
+市净率 | 株価純資産倍率 | price-to-book ratio (PBR)
+衍生品 | デリバティブ | derivatives
+期权 | オプション | option
+看涨期权 | コール・オプション | call option
+看跌期权 | プット・オプション | put option
+期货 | 先物 | futures
+远期合约 | 先渡契約 | forward contract
+互换 | スワップ | swap
+布莱克-斯科尔斯模型 | ブラック＝ショールズ・モデル | Black-Scholes model
+套利 | 裁定取引 | arbitrage
+对冲 | ヘッジ | hedge
+杠杆 | レバレッジ | leverage
+流动性 | 流動性 | liquidity
+MM定理 | MM定理 | Modigliani-Miller theorem
+资本结构 | 資本構成 | capital structure
+加权平均资本成本 | 加重平均資本コスト | weighted average cost of capital (WACC)
+行为金融学 | 行動ファイナンス | behavioral finance
+日经平均指数 | 日経平均株価 | Nikkei 225
+东证指数 | TOPIX | TOPIX

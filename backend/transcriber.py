@@ -1,0 +1,545 @@
+"""Hardware-adaptive faster-whisper engine with mixed zh/ja/en language handling.
+
+Key ideas (vs. the previous SenseVoice-draft + forced-language refinement design):
+- One Whisper pass per VAD-cut utterance, so there is no backlog of drafts waiting to be "refined".
+- Language is chosen per utterance from Whisper's own language probabilities, restricted to zh/ja/en,
+  combined with a "sticky" prior from recent sentences (short utterances inherit the lecture language).
+  English terms inside Japanese/Chinese speech stay in Latin script because the decoder is primed with
+  mixed-script prompts and glossary hotwords instead of being forced into a wrong language.
+- Glossary hotwords + previous sentence as context; Silero-VAD-gated input, so silence never reaches the
+  decoder (main source of "ご視聴ありがとうございました" style hallucinations).
+- GPU (CUDA float16) when available, verified by a real warm-up decode; any CUDA/cuDNN/cuBLAS failure
+  falls back to CPU int8 automatically.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from .config import MODELS_DIR, PREVIEW_MODEL_ID, SAMPLE_RATE
+from .downloader import ensure_model_downloaded, is_model_downloaded
+from .events import bus
+from .glossary import glossary
+from .hardware import HardwareInfo, InferencePlan, cpu_fallback_plan, detect, plan_inference
+
+logger = logging.getLogger("classscribe.transcriber")
+
+TARGET_LANGS = ("ja", "zh", "en")
+
+try:
+    import zhconv  # type: ignore
+except Exception:  # pragma: no cover
+    zhconv = None
+
+# Phrases that are virtually always hallucinations in a lecture (video-outro artefacts of Whisper training data)
+ALWAYS_DROP = [
+    re.compile(r"ご視聴(いただき)?ありがとう"),
+    re.compile(r"チャンネル登録"),
+    re.compile(r"高評価"),
+    re.compile(r"字幕(は|を)?(自動)?(生成|作成|提供)"),
+    re.compile(r"(请不吝|点赞|订阅|转发|打赏)"),
+    re.compile(r"(字幕由|字幕组|索兰娅|优优独播|明镜与点点)"),
+    re.compile(r"(thanks|thank you) for watching", re.I),
+    re.compile(r"(please )?(like and )?subscribe", re.I),
+    re.compile(r"subtitles? (by|created|provided)", re.I),
+    re.compile(r"amara\.org", re.I),
+]
+# Phrases that are real in class but also common hallucinations: drop only when the audio looks like non-speech
+SUSPECT = {
+    "ありがとうございました", "ありがとうございます", "お疲れ様でした", "はい", "うん",
+    "谢谢", "谢谢大家", "谢谢观看", "感谢收看", "嗯",
+    "thank you", "thanks", "bye", "you", "okay", "ok",
+}
+PUNCT_ONLY = re.compile(r"^[\s\.,!?;:、。！？…\-—~～♪♫・「」『』（）()]+$")
+CJK_SPACE_RE = re.compile(
+    r"(?<=[぀-ヿ㐀-䶿一-鿿　-〿＀-￯])\s+"
+    r"(?=[぀-ヿ㐀-䶿一-鿿　-〿＀-￯])"
+)
+KANA_RE = re.compile(r"[぀-ゟ゠-ヿ]")
+HAN_RE = re.compile(r"[一-鿿]")
+LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+REPEAT_RE = re.compile(r"(.{1,24}?)(?:[、，,\s]*\1){3,}")
+
+
+@dataclass
+class DecodeOptions:
+    language_mode: str = "auto_cjk_en"
+    simplify_zh: bool = True
+    domains: list[str] = field(default_factory=list)
+    previous: dict[str, str] = field(default_factory=dict)  # last final text per language
+    use_context: bool = True
+    beam_size: int | None = None
+
+
+@dataclass
+class Result:
+    text: str
+    language: str
+    confidence: float
+    avg_logprob: float = 0.0
+    no_speech_prob: float = 0.0
+
+
+class LanguageTracker:
+    """Exponential moving average of recent sentence languages (the lecture's 'current' language)."""
+
+    def __init__(self) -> None:
+        self.weights = {"ja": 1 / 3, "zh": 1 / 3, "en": 1 / 3}
+        self.observations = 0
+
+    def prior(self) -> dict[str, float]:
+        return dict(self.weights)
+
+    def dominant(self) -> tuple[str, float]:
+        lang = max(self.weights, key=self.weights.get)
+        return lang, self.weights[lang]
+
+    def confident(self) -> bool:
+        return self.observations >= 2 and self.dominant()[1] >= 0.6
+
+    def update(self, lang: str, weight: float) -> None:
+        if lang not in self.weights:
+            return
+        a = max(0.1, min(0.5, 0.35 * weight))
+        for k in self.weights:
+            self.weights[k] = (1 - a) * self.weights[k] + (a if k == lang else 0.0)
+        self.observations += 1
+
+
+def guess_language_from_text(text: str, fallback: str = "auto") -> str:
+    if KANA_RE.search(text):
+        return "ja"
+    han = len(HAN_RE.findall(text))
+    latin = sum(len(w) for w in LATIN_WORD_RE.findall(text))
+    if han and han * 2 >= latin:
+        return "zh"
+    if latin:
+        return "en"
+    return fallback
+
+
+def collapse_repeats(text: str) -> str:
+    return REPEAT_RE.sub(lambda m: m.group(1) * 2 if len(m.group(1)) <= 2 else m.group(1), text)
+
+
+def clean_text(text: str, lang: str, simplify_zh: bool) -> str:
+    text = re.sub(r"\s+", " ", text or "").strip()
+    text = CJK_SPACE_RE.sub("", text)
+    text = re.sub(r"\s+([，。！？；：、,.!?;:])", r"\1", text)
+    if lang == "zh" and simplify_zh and zhconv is not None:
+        text = zhconv.convert(text, "zh-cn")
+    text = glossary.apply_rules(text)
+    text = collapse_repeats(text)
+    return text.strip()
+
+
+def is_hallucination(text: str, no_speech_prob: float, duration: float, speech_ratio: float) -> bool:
+    t = text.strip()
+    if not t or PUNCT_ONLY.match(t):
+        return True
+    for pat in ALWAYS_DROP:
+        if pat.search(t):
+            return True
+    key = t.lower().strip(" .。!！?？、,，")
+    if key in SUSPECT and (no_speech_prob > 0.35 or speech_ratio < 0.45 or duration < 0.8):
+        return True
+    if len(t) >= 10 and len(set(t.replace(" ", ""))) <= 2:
+        return True
+    return False
+
+
+class TranscriptionEngine:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()  # serialises decoder access
+        self._load_lock = threading.Lock()
+        self.model = None
+        self.plan: InferencePlan | None = None
+        self.hw: HardwareInfo | None = None
+        self.status = "idle"  # idle | detecting | downloading | loading | ready | error
+        self.detail_key = "engine.waiting"
+        self.detail_params: dict[str, Any] = {}
+        self.error = ""
+        self.fallback_used = False
+        self.download: dict[str, Any] | None = None
+        self.preview_backend = "whisper"
+        self._sv = None  # optional SenseVoice recognizer for fast CPU drafts
+        self._ready = threading.Event()
+        self.last_latency = 0.0
+
+    # ------------------------------------------------------------------ status
+    @property
+    def info(self) -> dict[str, Any]:
+        p = self.plan
+        return {
+            "status": self.status,
+            "detail_key": self.detail_key,
+            "detail_params": self.detail_params,
+            "error": self.error,
+            "model": p.model if p else "",
+            "device": p.device if p else "",
+            "compute_type": p.compute_type if p else "",
+            "tier": p.tier if p else "",
+            "cpu_threads": p.cpu_threads if p else 0,
+            "beam_size": p.beam_size if p else 0,
+            "fallback": self.fallback_used,
+            "preview_backend": self.preview_backend,
+            "download": self.download,
+            "hardware": self.hw.to_dict() if self.hw else None,
+        }
+
+    def _set(self, status: str, key: str, **params: Any) -> None:
+        self.status, self.detail_key, self.detail_params = status, key, params
+        bus.publish("engine", sticky=True, engine=self.info)
+
+    def is_ready(self) -> bool:
+        return self._ready.is_set()
+
+    def wait_ready(self, timeout: float | None = None) -> bool:
+        return self._ready.wait(timeout)
+
+    # ------------------------------------------------------------------ loading
+    def hardware(self, refresh: bool = False) -> HardwareInfo:
+        if self.hw is None or refresh:
+            self.hw = detect()
+        return self.hw
+
+    def reload_async(self, compute_mode: str, model: str) -> None:
+        threading.Thread(target=self._safe_load, args=(compute_mode, model), name="engine-load", daemon=True).start()
+
+    def _safe_load(self, compute_mode: str, model: str) -> None:
+        try:
+            self.load(compute_mode, model)
+        except Exception:
+            logger.exception("Engine load failed")
+
+    def load(self, compute_mode: str = "auto", model: str = "auto") -> dict[str, Any]:
+        with self._load_lock:
+            self._ready.clear()
+            self.error = ""
+            self.fallback_used = False
+            self._set("detecting", "engine.detecting")
+            hw = self.hardware()
+            plan = plan_inference(hw, compute_mode, model)
+            if plan.reason == "gpu_requested_but_unavailable":
+                bus.publish("toast", level="warn", key="toast.gpu_unavailable")
+            try:
+                new_model, plan = self._create_with_fallback(plan, hw, model)
+            except Exception as exc:
+                self.error = f"{type(exc).__name__}: {exc}"
+                self._set("error", "engine.error", error=self.error)
+                raise
+            with self._lock:
+                self.model = new_model
+                self.plan = plan
+            self._load_preview_engine(plan)
+            self._ready.set()
+            self._set("ready", "engine.ready", model=plan.model, device=plan.device.upper(), compute=plan.compute_type)
+            return self.info
+
+    def _ensure_files(self, model_id: str) -> Path:
+        if is_model_downloaded(model_id):
+            return MODELS_DIR / model_id
+
+        def _progress(p: dict) -> None:
+            self.download = p
+            self.status = "downloading"
+            self.detail_key = "engine.downloading"
+            self.detail_params = {"model": model_id, "pct": p.get("pct", 0)}
+            bus.publish("engine", sticky=True, engine=self.info)
+
+        self._set("downloading", "engine.downloading", model=model_id, pct=0)
+        try:
+            return ensure_model_downloaded(model_id, on_progress=_progress)
+        finally:
+            self.download = None
+
+    def _create_with_fallback(self, plan: InferencePlan, hw: HardwareInfo, model_override: str):
+        attempts: list[InferencePlan] = [plan]
+        if plan.device == "cuda":
+            if plan.compute_type == "float16":
+                attempts.append(InferencePlan("cuda", "int8_float16", plan.model, plan.cpu_threads, plan.tier, plan.beam_size))
+            attempts.append(cpu_fallback_plan(hw, model_override))
+        last_exc: Exception | None = None
+        for i, p in enumerate(attempts):
+            try:
+                path = self._ensure_files(p.model)
+                self._set("loading", "engine.loading", model=p.model, device=p.device.upper(), compute=p.compute_type)
+                m = self._create_whisper(path, p)
+                if i > 0 and p.device == "cpu" and plan.device == "cuda":
+                    self.fallback_used = True
+                    bus.publish("toast", level="warn", key="toast.gpu_fallback", error=str(last_exc)[:160])
+                return m, p
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Engine attempt %s/%s/%s failed: %s", p.device, p.compute_type, p.model, exc)
+                if p.device == "cpu":
+                    raise
+        raise last_exc or RuntimeError("engine_load_failed")
+
+    def _create_whisper(self, path: Path, plan: InferencePlan):
+        from faster_whisper import WhisperModel
+
+        kwargs: dict[str, Any] = dict(device=plan.device, compute_type=plan.compute_type, local_files_only=True)
+        if plan.device == "cpu":
+            kwargs["cpu_threads"] = plan.cpu_threads
+        model = WhisperModel(str(path), **kwargs)
+        # Real warm-up decode: CUDA/cuDNN/cuBLAS DLL problems only surface at first inference.
+        warm = (np.random.default_rng(0).standard_normal(SAMPLE_RATE) * 0.01).astype(np.float32)
+        segs, _ = model.transcribe(warm, language="en", beam_size=1, without_timestamps=True, vad_filter=False, condition_on_previous_text=False)
+        list(segs)
+        return model
+
+    def _load_preview_engine(self, plan: InferencePlan) -> None:
+        """On CPU, use SenseVoice (if already downloaded) for sub-second draft subtitles."""
+        self._sv = None
+        self.preview_backend = "whisper"
+        if plan.device != "cpu" or not is_model_downloaded(PREVIEW_MODEL_ID):
+            return
+        try:
+            import sherpa_onnx
+
+            d = MODELS_DIR / PREVIEW_MODEL_ID
+            self._sv = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=str(d / "model.int8.onnx"),
+                tokens=str(d / "tokens.txt"),
+                num_threads=2,
+                language="auto",
+                use_itn=True,
+                debug=False,
+            )
+            self.preview_backend = "sensevoice"
+        except Exception:
+            logger.info("SenseVoice preview engine not available", exc_info=True)
+
+    # ------------------------------------------------------------------ helpers
+    def count_tokens(self, text: str) -> int:
+        tok = getattr(self.model, "hf_tokenizer", None)
+        if tok is not None:
+            try:
+                return len(tok.encode(text, add_special_tokens=False).ids)
+            except Exception:
+                pass
+        return max(1, int(len(text.encode("utf-8")) / 2.2))
+
+    def _choose_language(self, audio: np.ndarray, mode: str, tracker: LanguageTracker) -> tuple[str | None, float]:
+        if mode in TARGET_LANGS:
+            return mode, 1.0
+        if mode == "auto":
+            return None, 0.0
+        dur = audio.size / SAMPLE_RATE
+        dom, dom_w = tracker.dominant()
+        if dur < 1.2 and tracker.confident():
+            return dom, dom_w
+        try:
+            _, _, all_probs = self.model.detect_language(audio)
+        except Exception:
+            logger.debug("detect_language failed", exc_info=True)
+            return (dom, dom_w) if tracker.observations else (None, 0.0)
+        probs = {code: float(p) for code, p in all_probs if code in TARGET_LANGS}
+        # Cantonese / Korean etc. leak probability from zh/ja; fold yue into zh
+        for code, p in all_probs:
+            if code == "yue":
+                probs["zh"] = probs.get("zh", 0.0) + float(p)
+        total = sum(probs.values()) or 1.0
+        prior = tracker.prior()
+        # short utterances lean more on the lecture's current language
+        prior_power = 0.8 if dur < 3 else 0.4
+        score = {k: (probs.get(k, 0.0) / total + 1e-4) * (prior[k] ** prior_power) for k in TARGET_LANGS}
+        z = sum(score.values())
+        lang = max(score, key=score.get)
+        return lang, score[lang] / z
+
+    # ------------------------------------------------------------------ live decoding
+    def transcribe_utterance(
+        self,
+        audio: np.ndarray,
+        opts: DecodeOptions,
+        tracker: LanguageTracker,
+        speech_ratio: float = 1.0,
+        fast: bool = False,
+    ) -> Result | None:
+        if not self._ready.wait(timeout=600):
+            raise RuntimeError("engine_not_ready")
+        t0 = time.time()
+        try:
+            return self._transcribe_locked(audio, opts, tracker, speech_ratio, fast)
+        except RuntimeError as exc:
+            msg = str(exc).lower()
+            if self.plan and self.plan.device == "cuda" and any(k in msg for k in ("cuda", "cublas", "cudnn", "out of memory")):
+                logger.error("CUDA failure during decoding, falling back to CPU: %s", exc)
+                self._runtime_cpu_fallback(str(exc))
+                return self._transcribe_locked(audio, opts, tracker, speech_ratio, fast)
+            raise
+        finally:
+            self.last_latency = time.time() - t0
+
+    def _runtime_cpu_fallback(self, err: str) -> None:
+        hw = self.hardware()
+        plan = cpu_fallback_plan(hw)
+        path = self._ensure_files(plan.model)
+        m = self._create_whisper(path, plan)
+        with self._lock:
+            self.model, self.plan = m, plan
+        self.fallback_used = True
+        self._load_preview_engine(plan)
+        bus.publish("toast", level="warn", key="toast.gpu_fallback", error=err[:160])
+        self._set("ready", "engine.ready", model=plan.model, device="CPU", compute=plan.compute_type)
+
+    def _transcribe_locked(self, audio, opts: DecodeOptions, tracker: LanguageTracker, speech_ratio: float, fast: bool) -> Result | None:
+        dur = audio.size / SAMPLE_RATE
+        with self._lock:
+            model, plan = self.model, self.plan
+            lang, lang_conf = self._choose_language(audio, opts.language_mode, tracker)
+            hint_lang = lang or tracker.dominant()[0]
+            hotwords = glossary.build_hotwords(hint_lang, opts.domains, self.count_tokens, budget_tokens=60 if fast else 90)
+            prev = opts.previous.get(hint_lang, "") if opts.use_context else ""
+            prompt = glossary.build_prompt(hint_lang, prev)
+            beam = 1 if fast else (opts.beam_size or plan.beam_size)
+            segments, info = model.transcribe(
+                audio,
+                language=lang,
+                task="transcribe",
+                beam_size=beam,
+                best_of=max(1, beam),
+                temperature=[0.0] if fast else [0.0, 0.2, 0.4, 0.6],
+                compression_ratio_threshold=2.4,
+                log_prob_threshold=-1.0,
+                no_speech_threshold=0.6,
+                condition_on_previous_text=False,
+                initial_prompt=prompt or None,
+                hotwords=hotwords or None,
+                without_timestamps=True,
+                vad_filter=False,
+                suppress_blank=True,
+            )
+            segs = list(segments)
+        if lang is None:
+            lang = info.language if info.language in TARGET_LANGS else guess_language_from_text(" ".join(s.text for s in segs), "en")
+            lang_conf = float(info.language_probability or 0.0)
+
+        texts, logps, nsp = [], [], []
+        for s in segs:
+            if s.no_speech_prob > 0.6 and s.avg_logprob < -1.0:
+                continue
+            texts.append(s.text)
+            logps.append(s.avg_logprob)
+            nsp.append(s.no_speech_prob)
+        if not texts:
+            return None
+        joiner = " " if lang == "en" else ""
+        text = clean_text(joiner.join(t.strip() for t in texts), lang, opts.simplify_zh)
+        avg_lp = float(np.mean(logps))
+        max_nsp = float(np.max(nsp))
+        if is_hallucination(text, max_nsp, dur, speech_ratio):
+            return None
+        if lang == "zh" and KANA_RE.search(text):
+            lang = "ja"
+        if not fast:
+            tracker.update(lang, weight=min(1.0, dur / 4.0) * (1.0 if avg_lp > -0.8 else 0.5))
+        conf = float(max(0.0, min(1.0, np.exp(avg_lp)))) * (0.5 + 0.5 * float(lang_conf or 0.0))
+        return Result(text=text, language=lang, confidence=round(conf, 3), avg_logprob=round(avg_lp, 3), no_speech_prob=round(max_nsp, 3))
+
+    def preview(self, audio: np.ndarray, opts: DecodeOptions, tracker: LanguageTracker) -> Result | None:
+        """Draft text for the sentence still being spoken (cheap; never updates the language tracker)."""
+        if not self.is_ready():
+            return None
+        audio = audio[-SAMPLE_RATE * 12:]
+        if self._sv is not None:
+            try:
+                stream = self._sv.create_stream()
+                stream.accept_waveform(SAMPLE_RATE, audio)
+                self._sv.decode_stream(stream)
+                raw = stream.result.text or ""
+                raw_lang = (getattr(stream.result, "lang", "") or "").strip("<|>").lower()
+                lang = opts.language_mode if opts.language_mode in TARGET_LANGS else (
+                    "ja" if KANA_RE.search(raw) else ("zh" if raw_lang in ("zh", "yue") else raw_lang if raw_lang in TARGET_LANGS else tracker.dominant()[0])
+                )
+                text = clean_text(raw, lang, opts.simplify_zh)
+                return Result(text, lang, 0.5) if text and not PUNCT_ONLY.match(text) else None
+            except Exception:
+                logger.debug("SenseVoice preview failed", exc_info=True)
+        mode = opts.language_mode
+        if mode == "auto_cjk_en":
+            fixed = DecodeOptions(**{**opts.__dict__, "language_mode": tracker.dominant()[0]}) if tracker.observations else opts
+        else:
+            fixed = opts
+        return self.transcribe_utterance(audio, fixed, tracker, speech_ratio=1.0, fast=True)
+
+    # ------------------------------------------------------------------ files
+    def load_audio_file(self, file_path: str | Path) -> np.ndarray:
+        path_str = str(file_path)
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            proc = subprocess.run(
+                [ffmpeg, "-nostdin", "-v", "error", "-i", path_str, "-f", "f32le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                creationflags=0x08000000 if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+        # faster-whisper bundles PyAV, which decodes mp3/m4a/mp4/... without a system ffmpeg
+        from faster_whisper.audio import decode_audio
+
+        return decode_audio(path_str, sampling_rate=SAMPLE_RATE)
+
+    def transcribe_file(
+        self,
+        file_path: str | Path,
+        opts: DecodeOptions,
+        on_progress: Callable[[float, float, Result | None, float, float], None] | None = None,
+    ) -> tuple[float, str]:
+        if not self._ready.wait(timeout=3600):
+            raise RuntimeError("engine_not_ready")
+        audio = self.load_audio_file(file_path)
+        total = len(audio) / SAMPLE_RATE
+        lang = opts.language_mode if opts.language_mode in TARGET_LANGS else None
+        seed_lang = lang or "ja"
+        counts: dict[str, int] = {}
+        with self._lock:
+            model, plan = self.model, self.plan
+            hotwords = glossary.build_hotwords(seed_lang, opts.domains, self.count_tokens)
+            segments, info = model.transcribe(
+                audio,
+                language=lang,
+                beam_size=max(plan.beam_size, 5 if plan.device == "cuda" else 2),
+                vad_filter=True,
+                vad_parameters={"threshold": 0.45, "min_silence_duration_ms": 500, "speech_pad_ms": 300, "max_speech_duration_s": 25},
+                condition_on_previous_text=True,
+                initial_prompt=glossary.build_prompt(seed_lang),
+                hotwords=hotwords or None,
+                multilingual=lang is None,
+                no_speech_threshold=0.6,
+                log_prob_threshold=-1.0,
+                compression_ratio_threshold=2.4,
+                temperature=[0.0, 0.2, 0.4, 0.6],
+            )
+            for s in segments:
+                seg_lang = lang or guess_language_from_text(s.text, info.language if info.language in TARGET_LANGS else "en")
+                if opts.language_mode == "auto_cjk_en" and seg_lang not in TARGET_LANGS:
+                    seg_lang = guess_language_from_text(s.text, "ja")
+                text = clean_text(s.text, seg_lang, opts.simplify_zh)
+                if is_hallucination(text, s.no_speech_prob, s.end - s.start, 1.0):
+                    if on_progress:
+                        on_progress(float(s.end), total, None, s.start, s.end)
+                    continue
+                counts[seg_lang] = counts.get(seg_lang, 0) + 1
+                res = Result(text, seg_lang, round(float(np.exp(s.avg_logprob)), 3), s.avg_logprob, s.no_speech_prob)
+                if on_progress:
+                    on_progress(float(s.end), total, res, float(s.start), float(s.end))
+        primary = max(counts, key=counts.get) if counts else (info.language or "auto")
+        return total, primary
+
+
+engine = TranscriptionEngine()

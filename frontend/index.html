@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassScribe</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%234f46e5'/><text x='50' y='68' font-size='56' text-anchor='middle' fill='white'>🎙</text></svg>" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">🎙️</div>
+        <div class="brand-text">
+          <h1 data-i18n="app.name">课堂语记</h1>
+          <span data-i18n="app.tagline">中 · 日 · 英 实时转写</span>
+        </div>
+        <button class="icon-btn mobile-close" id="btnCloseSidebar" data-i18n-title="sidebar.close">✕</button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button class="btn btn-primary btn-full" id="btnNewSession"><span>＋</span> <span data-i18n="sidebar.new">新建课堂笔记</span></button>
+        <button class="btn btn-secondary btn-full" id="btnTriggerUpload"><span>📁</span> <span data-i18n="sidebar.import">导入录音 / 视频转写</span></button>
+        <input type="file" id="fileUploadInput" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.webm,.ogg,.flac,.aac,.mkv" hidden />
+      </div>
+
+      <div class="sidebar-search">
+        <input type="text" id="sessionSearchInput" data-i18n-placeholder="sidebar.search" />
+      </div>
+
+      <div class="session-list" id="sessionList"></div>
+
+      <div class="engine-card">
+        <div class="engine-status-row">
+          <span class="status-dot" id="engineDot"></span>
+          <span class="engine-status-text" id="engineStatusText">…</span>
+        </div>
+        <div class="progress-track hidden" id="engineProgress"><div class="progress-fill" id="engineProgressFill"></div></div>
+        <div class="engine-meta" id="engineMeta"></div>
+        <button class="btn btn-ghost btn-sm btn-full" id="btnEngineSettings"><span>🧠</span> <span data-i18n="engine.open_settings">识别引擎与硬件</span></button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace" id="dropZone">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu" id="btnOpenSidebar" data-i18n-title="sidebar.open">☰</button>
+          <div class="title-group">
+            <input type="text" id="sessionTitleInput" class="session-title-input" data-i18n-placeholder="session.title_ph" />
+            <input type="text" id="sessionCourseInput" class="session-course-input" data-i18n-placeholder="session.course_ph" />
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="lang-picker" data-i18n-title="topbar.recog_lang">
+            <span class="lang-picker-icon">🗣️</span>
+            <select id="languageModeSelect"></select>
+          </div>
+
+          <div class="dropdown">
+            <button class="btn btn-secondary" id="btnExportMenu"><span>📤</span> <span data-i18n="export.menu">导出笔记</span> ▾</button>
+            <div class="dropdown-menu" id="exportMenu">
+              <button data-export="md"><span>📝</span> <span data-i18n="export.md">Markdown 笔记（带时间轴）</span></button>
+              <button data-export="txt"><span>📄</span> <span data-i18n="export.txt">纯文本 (.txt)</span></button>
+              <button data-export="srt"><span>🎬</span> <span data-i18n="export.srt">字幕文件 (.srt)</span></button>
+              <div class="dropdown-divider"></div>
+              <button data-export="docx-doc"><span>📘</span> <span data-i18n="export.docx">Word 文档 (.docx)</span></button>
+              <button data-export="docx-timeline"><span>⏱️</span> <span data-i18n="export.docx_timeline">Word 逐句时间戳 (.docx)</span></button>
+              <button data-export="md-starred"><span>⭐</span> <span data-i18n="export.starred">仅导出重点 (.md)</span></button>
+              <div class="dropdown-divider"></div>
+              <button id="btnCopyAll"><span>📋</span> <span data-i18n="export.copy_all">复制全部文字</span></button>
+            </div>
+          </div>
+
+          <div class="lang-picker ui-lang-picker" data-i18n-title="topbar.ui_lang">
+            <span class="lang-picker-icon">🌐</span>
+            <select id="uiLangSelect">
+              <option value="zh-CN">简体中文</option>
+              <option value="ja-JP">日本語</option>
+              <option value="en-US">English</option>
+            </select>
+          </div>
+          <button class="icon-btn desktop-only hidden" id="btnOverlay" data-i18n-title="topbar.overlay">🪟</button>
+          <button class="icon-btn" id="btnSettings" data-i18n-title="topbar.settings">⚙️</button>
+          <button class="icon-btn" id="btnThemeToggle" data-i18n-title="topbar.theme">🌙</button>
+        </div>
+      </header>
+
+      <!-- Recorder dock -->
+      <section class="recorder-dock" id="recorderDock">
+        <div class="recorder-controls">
+          <button class="record-btn" id="btnRecord">
+            <span class="record-btn-dot"></span>
+            <span id="recordBtnLabel" data-i18n="rec.start">开始转写</span>
+          </button>
+          <button class="btn btn-secondary pause-btn" id="btnPause" disabled>
+            <span id="pauseIcon">⏸</span> <span id="pauseLabel" data-i18n="rec.pause">暂停</span>
+          </button>
+
+          <div class="source-toggle" id="sourceToggle" role="tablist">
+            <button class="source-btn active" data-source="mic"><span>🎤</span> <span data-i18n="source.mic">麦克风</span></button>
+            <button class="source-btn" data-source="loopback"><span>🔊</span> <span data-i18n="source.loopback">系统内录</span></button>
+          </div>
+          <select id="deviceSelect" class="device-select" data-i18n-title="rec.device"></select>
+
+          <div class="vu-box" data-i18n-title="rec.level">
+            <div class="vu-meter"><div class="vu-fill" id="vuFill"></div><div class="vu-peak" id="vuPeak"></div></div>
+            <span class="vad-dot" id="vadDot"></span>
+            <span class="timer-badge" id="recordTimer">00:00</span>
+          </div>
+        </div>
+
+        <div class="classroom-quickbar">
+          <span class="bg-hint hidden" id="bgHint">🛡️ <span data-i18n="rec.background_hint">后台录音中：切换窗口或最小化不会中断</span></span>
+          <button class="btn btn-ghost btn-sm" id="btnStarLatest"><span>⭐</span> <span data-i18n="quick.star">标重点</span> <kbd>Ctrl+M</kbd></button>
+          <button class="btn btn-ghost btn-sm" id="btnAddMarker"><span>📌</span> <span data-i18n="quick.marker">插章节</span> <kbd>Ctrl+K</kbd></button>
+          <button class="btn btn-ghost btn-sm" id="btnFlushNow" disabled><span>⚡</span> <span data-i18n="quick.flush">立即断句</span></button>
+        </div>
+      </section>
+
+      <div class="job-banner hidden" id="recoveryBanner">
+        <div class="job-banner-info"><span>🩹</span> <span id="recoveryText"></span></div>
+        <div class="banner-actions">
+          <button class="btn btn-secondary btn-sm" id="btnOpenRecovered" data-i18n="recovery.open">打开</button>
+          <button class="icon-btn" id="btnCloseRecovery">✕</button>
+        </div>
+      </div>
+
+      <div class="job-banner hidden" id="jobBanner">
+        <div class="job-banner-info"><span class="spinner"></span><span id="jobMessage"></span></div>
+        <div class="progress-track"><div class="progress-fill" id="jobProgressFill" style="width: 0%"></div></div>
+      </div>
+
+      <section class="filter-bar">
+        <div class="filter-pills" id="filterPills">
+          <button class="pill active" data-filter="all"><span data-i18n="filter.all">全部</span> <span class="count" id="countAll">0</span></button>
+          <button class="pill" data-filter="starred">⭐ <span data-i18n="filter.starred">重点</span> <span class="count" id="countStarred">0</span></button>
+          <button class="pill" data-filter="ja"><b class="code">JA</b> <span data-i18n="lang.ja">日语</span> <span class="count" id="countJa">0</span></button>
+          <button class="pill" data-filter="zh"><b class="code">ZH</b> <span data-i18n="lang.zh">中文</span> <span class="count" id="countZh">0</span></button>
+          <button class="pill" data-filter="en"><b class="code">EN</b> <span data-i18n="lang.en">英语</span> <span class="count" id="countEn">0</span></button>
+        </div>
+        <div class="filter-right">
+          <div class="view-switcher" id="viewSwitcher">
+            <button class="view-btn active" data-view="timeline">🗂️ <span data-i18n="view.timeline">逐句</span></button>
+            <button class="view-btn" data-view="document">📄 <span data-i18n="view.document">文档</span></button>
+          </div>
+          <select id="groupSecSelect" class="group-sec-select hidden">
+            <option value="15" data-i18n="view.group15">15秒分段</option>
+            <option value="30" data-i18n="view.group30" selected>30秒分段</option>
+            <option value="60" data-i18n="view.group60">60秒分段</option>
+            <option value="0" data-i18n="view.group0">连续不分段</option>
+          </select>
+          <input type="text" id="transcriptSearchInput" class="search-inline" data-i18n-placeholder="filter.search" />
+          <label class="toggle-inline"><input type="checkbox" id="chkAutoScroll" checked /> <span data-i18n="filter.autoscroll">自动滚动</span></label>
+        </div>
+      </section>
+
+      <div class="audio-player-bar hidden" id="audioPlayerBar">
+        <span class="audio-label" data-i18n="player.label">🔊 课堂录音回放（点击时间戳跳转）</span>
+        <audio id="sessionAudioPlayer" controls preload="metadata"></audio>
+      </div>
+
+      <section class="transcript-container" id="transcriptContainer">
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon">🎓</div>
+          <h2 data-i18n="empty.title">开始中 / 日 / 英课堂实时转写</h2>
+          <p data-i18n-html="empty.desc"></p>
+          <div class="empty-tips">
+            <div class="tip-card"><strong data-i18n="empty.tip_mic_t">🎤 线下教室</strong><span data-i18n="empty.tip_mic">选择「麦克风」，点击「开始转写」。</span></div>
+            <div class="tip-card"><strong data-i18n="empty.tip_loop_t">🔊 网课 / 视频</strong><span data-i18n="empty.tip_loop">选择「系统内录」，直接录制电脑播放的声音。</span></div>
+            <div class="tip-card"><strong data-i18n="empty.tip_file_t">📁 录音文件</strong><span data-i18n="empty.tip_file">把 .m4a / .mp3 / .mp4 拖进窗口即可转写。</span></div>
+          </div>
+        </div>
+        <div class="segments-list" id="segmentsList"></div>
+        <div class="partial-bubble hidden" id="partialBubble">
+          <div class="partial-header">
+            <span class="pulse-mini"></span>
+            <span data-i18n="partial.listening">正在识别…</span>
+            <span class="lang-badge" id="partialLangBadge"></span>
+          </div>
+          <div class="partial-text" id="partialText"></div>
+        </div>
+      </section>
+
+      <div class="drop-overlay hidden" id="dropOverlay">
+        <div class="drop-overlay-inner">
+          <div class="drop-icon">📂</div>
+          <h3 data-i18n="drop.title">松开鼠标，导入音视频转写</h3>
+          <p data-i18n="drop.formats">支持 MP3 / M4A / WAV / MP4 / WebM / FLAC</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ <span data-i18n="settings.title">设置</span></h3>
+        <button class="icon-btn" id="btnCloseSettings">✕</button>
+      </div>
+      <div class="settings-tabs" id="settingsTabs">
+        <button class="tab-btn active" data-tab="audio">🎤 <span data-i18n="settings.tab_audio">音频</span></button>
+        <button class="tab-btn" data-tab="engine">🧠 <span data-i18n="settings.tab_engine">识别引擎</span></button>
+        <button class="tab-btn" data-tab="glossary">📚 <span data-i18n="settings.tab_glossary">专业词库</span></button>
+        <button class="tab-btn" data-tab="ui">🖥️ <span data-i18n="settings.tab_ui">界面</span></button>
+      </div>
+      <div class="modal-body">
+        <!-- Audio -->
+        <div class="tab-pane" data-pane="audio">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="micDeviceSelect" data-i18n="settings.mic_device">麦克风设备</label>
+              <select id="micDeviceSelect"></select>
+            </div>
+            <div class="form-group">
+              <label for="loopDeviceSelect" data-i18n="settings.loop_device">内录（播放）设备</label>
+              <select id="loopDeviceSelect"></select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="gainRange"><span data-i18n="settings.gain">输入增益</span>: <strong id="gainVal">0 dB</strong></label>
+            <input type="range" id="gainRange" min="-12" max="24" step="1" value="0" />
+          </div>
+          <div class="form-group checkbox-group">
+            <label><input type="checkbox" id="chkAutoGain" /> <span data-i18n="settings.auto_gain">自动增益（远场老师讲课推荐）</span></label>
+            <label><input type="checkbox" id="chkNoise" /> <span data-i18n="settings.noise">麦克风降噪（风扇 / 空调底噪）</span></label>
+          </div>
+          <div class="form-group">
+            <label for="pauseRange"><span data-i18n="settings.pause">断句停顿</span>: <strong id="pauseRangeVal">0.6</strong></label>
+            <input type="range" id="pauseRange" min="0.3" max="1.6" step="0.1" value="0.6" />
+            <small data-i18n="settings.pause_help">越小出字越快；越大句子越完整（推荐 0.5–0.8 秒）。</small>
+          </div>
+          <div class="form-group">
+            <label for="maxSentRange"><span data-i18n="settings.max_sentence">单句最长</span>: <strong id="maxSentVal">15</strong></label>
+            <input type="range" id="maxSentRange" min="8" max="25" step="1" value="15" />
+          </div>
+          <div class="info-box" id="audioBackendInfo"></div>
+        </div>
+
+        <!-- Engine -->
+        <div class="tab-pane hidden" data-pane="engine">
+          <div class="form-group">
+            <label data-i18n="settings.compute_mode">计算设备</label>
+            <div class="radio-row" id="computeModeRadios">
+              <label><input type="radio" name="computeMode" value="auto" /> <span data-i18n="compute.auto">自动</span></label>
+              <label><input type="radio" name="computeMode" value="gpu" /> <span data-i18n="compute.gpu">GPU 加速</span></label>
+              <label><input type="radio" name="computeMode" value="cpu" /> <span data-i18n="compute.cpu">CPU 省电</span></label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="modelSelect" data-i18n="settings.model">识别模型</label>
+            <select id="modelSelect"></select>
+            <small data-i18n="settings.model_help">首次使用会自动下载；“自动”会按硬件选择。</small>
+          </div>
+          <div class="hw-panel" id="hwPanel"></div>
+          <div class="form-group checkbox-group">
+            <label><input type="checkbox" id="chkSimplifyZh" /> <span data-i18n="settings.simplify_zh">中文统一为简体</span></label>
+            <label><input type="checkbox" id="chkContext" /> <span data-i18n="settings.context">利用上一句作为上下文（提高连贯性）</span></label>
+            <label><input type="checkbox" id="chkPreview" /> <span data-i18n="settings.preview">显示识别中的临时字幕</span></label>
+          </div>
+        </div>
+
+        <!-- Glossary -->
+        <div class="tab-pane hidden" data-pane="glossary">
+          <div class="form-group">
+            <label data-i18n="glossary.builtin">内置词库（中日英经济学 / 学术）</label>
+            <div class="domain-grid" id="domainGrid"></div>
+          </div>
+          <div class="form-group">
+            <label for="customGlossary" data-i18n="glossary.custom">自定义专业词库</label>
+            <textarea id="customGlossary" rows="9" spellcheck="false"></textarea>
+            <small data-i18n-html="glossary.help"></small>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-secondary" id="btnImportGlossary">📥 <span data-i18n="glossary.import">导入 .txt / .csv</span></button>
+            <input type="file" id="glossaryFileInput" accept=".txt,.csv,.tsv" hidden />
+            <button class="btn btn-primary" id="btnSaveGlossary">💾 <span data-i18n="glossary.save">保存词库</span></button>
+          </div>
+        </div>
+
+        <!-- UI -->
+        <div class="tab-pane hidden" data-pane="ui">
+          <div class="form-group">
+            <label data-i18n="settings.ui_lang">界面语言</label>
+            <div class="radio-row" id="uiLangRadios">
+              <label><input type="radio" name="uiLang" value="zh-CN" /> 简体中文</label>
+              <label><input type="radio" name="uiLang" value="ja-JP" /> 日本語</label>
+              <label><input type="radio" name="uiLang" value="en-US" /> English</label>
+            </div>
+          </div>
+          <div class="desktop-only hidden">
+            <div class="form-group checkbox-group">
+              <label><input type="checkbox" id="chkOverlayAuto" /> <span data-i18n="settings.overlay_auto">开始录音时自动显示悬浮字幕</span></label>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="ovFontRange"><span data-i18n="settings.overlay_font">悬浮字幕字号</span>: <strong id="ovFontVal">18</strong></label>
+                <input type="range" id="ovFontRange" min="12" max="40" step="1" />
+              </div>
+              <div class="form-group">
+                <label for="ovOpacityRange"><span data-i18n="settings.overlay_opacity">悬浮窗不透明度</span>: <strong id="ovOpacityVal">86%</strong></label>
+                <input type="range" id="ovOpacityRange" min="30" max="100" step="2" />
+              </div>
+            </div>
+          </div>
+          <div class="info-box" data-i18n-html="settings.shortcuts"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnSaveSettings" data-i18n="common.done">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Marker Modal -->
+  <div class="modal-backdrop hidden" id="markerModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>📌 <span data-i18n="marker.title">插入章节 / 知识点</span></h3>
+        <button class="icon-btn" id="btnCloseMarker">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="markerTitleInput" data-i18n="marker.label">名称</label>
+          <input type="text" id="markerTitleInput" data-i18n-placeholder="marker.placeholder" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnCancelMarker" data-i18n="common.cancel">取消</button>
+        <button class="btn btn-primary" id="btnConfirmMarker" data-i18n="marker.insert">插入</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

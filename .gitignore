@@ -1,0 +1,13 @@
+# environments & build output
+.venv/
+.venv-build/
+__pycache__/
+*.pyc
+build/
+dist/
+release/
+# personal data: notes database, lecture recordings, settings, logs (never upload)
+data/
+# downloaded speech models (hundreds of MB – GB; re-downloaded automatically)
+models/
+selfcheck_report.txt

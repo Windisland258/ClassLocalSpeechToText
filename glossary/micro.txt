@@ -1,0 +1,66 @@
+# Microeconomics / ミクロ経済学 / 微观经济学
+# format: 中文 | 日本語 | English
+需求曲线 | 需要曲線 | demand curve
+供给曲线 | 供給曲線 | supply curve
+市场均衡 | 市場均衡 | market equilibrium
+均衡价格 | 均衡価格 | equilibrium price
+需求的价格弹性 | 需要の価格弾力性 | price elasticity of demand
+收入弹性 | 所得弾力性 | income elasticity
+交叉弹性 | 交差弾力性 | cross elasticity
+边际效用 | 限界効用 | marginal utility
+边际效用递减 | 限界効用逓減 | diminishing marginal utility
+效用函数 | 効用関数 | utility function
+无差异曲线 | 無差別曲線 | indifference curve
+预算约束 | 予算制約 | budget constraint
+边际替代率 | 限界代替率 | marginal rate of substitution (MRS)
+替代效应 | 代替効果 | substitution effect
+收入效应 | 所得効果 | income effect
+斯勒茨基方程 | スルツキー方程式 | Slutsky equation
+吉芬商品 | ギッフェン財 | Giffen good
+劣等品 | 劣等財 | inferior good
+正常品 | 正常財 | normal good
+消费者剩余 | 消費者余剰 | consumer surplus
+生产者剩余 | 生産者余剰 | producer surplus
+社会总剩余 | 総余剰 | total surplus
+无谓损失 | 死荷重 | deadweight loss
+机会成本 | 機会費用 | opportunity cost
+沉没成本 | サンクコスト | sunk cost
+边际成本 | 限界費用 | marginal cost (MC)
+平均成本 | 平均費用 | average cost (AC)
+固定成本 | 固定費用 | fixed cost
+可变成本 | 可変費用 | variable cost
+边际收益 | 限界収入 | marginal revenue (MR)
+生产函数 | 生産関数 | production function
+柯布-道格拉斯 | コブ＝ダグラス型 | Cobb-Douglas
+规模报酬 | 規模に関する収穫 | returns to scale
+完全竞争 | 完全競争 | perfect competition
+垄断 | 独占 | monopoly
+寡头垄断 | 寡占 | oligopoly
+垄断竞争 | 独占的競争 | monopolistic competition
+古诺模型 | クールノー・モデル | Cournot model
+伯特兰竞争 | ベルトラン競争 | Bertrand competition
+价格歧视 | 価格差別 | price discrimination
+博弈论 | ゲーム理論 | game theory
+纳什均衡 | ナッシュ均衡 | Nash equilibrium
+囚徒困境 | 囚人のジレンマ | prisoner's dilemma
+占优策略 | 支配戦略 | dominant strategy
+子博弈完美均衡 | 部分ゲーム完全均衡 | subgame perfect equilibrium
+帕累托最优 | パレート最適 | Pareto optimal
+帕累托效率 | パレート効率性 | Pareto efficiency
+外部性 | 外部性 | externality
+公共物品 | 公共財 | public good
+搭便车 | フリーライダー | free rider
+信息不对称 | 情報の非対称性 | information asymmetry
+逆向选择 | 逆選択 | adverse selection
+道德风险 | モラルハザード | moral hazard
+委托代理 | プリンシパル＝エージェント | principal-agent problem
+信号传递 | シグナリング | signaling
+科斯定理 | コースの定理 | Coase theorem
+庇古税 | ピグー税 | Pigouvian tax
+市场失灵 | 市場の失敗 | market failure
+一般均衡 | 一般均衡 | general equilibrium
+埃奇沃思盒 | エッジワース・ボックス | Edgeworth box
+契约曲线 | 契約曲線 | contract curve
+效用最大化 | 効用最大化 | utility maximization
+利润最大化 | 利潤最大化 | profit maximization
+拉格朗日乘数 | ラグランジュ乗数 | Lagrange multiplier
