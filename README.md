@@ -1,71 +1,123 @@
-# 课堂语记 ClassScribe v0.67 — 中 / 日 / 英 课堂实时转写
+# ClassScribe 课堂语记 — v0.67
 
-本地运行、切屏不中断、按硬件自动选择识别方案的课堂转写工具。
+**[简体中文](#简体中文) | [日本語](#日本語) | [English](#english)**
 
-## 架构
+Live lecture transcription for **Chinese / Japanese / English** classes, running entirely on your own Windows PC.
 
-```
-采集线程 (WASAPI 麦克风 / 系统内录)  →  处理线程 (重采样·高通·降噪·AGC·崩溃安全 WAV·Silero VAD 断句)
-                                      →  识别线程 (faster-whisper，语种判定 + 词库 hotwords + 上下文)
-                                      →  SQLite + 恢复日志  →  事件总线 → 主窗口 (WebSocket) / 置顶悬浮字幕 (Tk)
-```
+---
 
-- **录音完全在后台进程里跑**：不再依赖浏览器页面。切到 PPT / PDF / 游戏、最小化或关掉主窗口都不会停。
-  录音期间调用 `SetThreadExecutionState` 防止自动睡眠，关闭 Windows 11 EcoQoS 后台降频，并把进程优先级提到 ABOVE_NORMAL。
-- **双音源**：麦克风（可选设备、增益、自动增益、可选降噪）和系统内录（WASAPI Loopback，基于 PyAudioWPatch，soundcard 作备用）。
-  录制前或暂停时都能切换，录制中切换会自动无缝衔接。界面上有实时电平表和人声指示灯。
-- **硬件自适应**：
-  - NVIDIA 显卡且显存 ≥ 8 GB：CUDA + float16，`large-v3-turbo`，beam 5；
-  - 显存 4–8 GB：int8_float16；
-  - 没有独显：CPU + int8，`small` 或 `base`，2–4 线程，避免笔记本风扇狂转；
-  - GPU 初始化后会先做一次真实解码；缺 cuBLAS / cuDNN、显存不足等错误会**自动回退到 CPU**。
-  - 设置里可以手动选「自动 / GPU 加速 / CPU 省电」和模型；模型首次使用时自动下载，带进度条，huggingface.co 不通时自动换 hf-mirror.com。
-- **中日英混合**：每句话用 Whisper 自己的语种概率在 zh/ja/en 中选择，再结合最近几句的“当前授课语言”做平滑（短句跟随上下文）。
-  不再把整句强制锁成错误的语种，所以日语句子里的英文术语会保留英文。
-- **词库**：内置中日英对照的 9 个领域（课堂通用、政治学/政治思想史、中国政治、法学、微观、宏观、计量/统计、金融、商科/会计），共 517 组术语；笔记标题和课程标签会自动决定优先使用哪些领域，并作为识别上下文。
-  加上自定义词库（支持 `中文 | 日本語 | English` 三语对照、`错词 => 正确词` 纠错、导入 txt/csv），按 token 预算拼成 `hotwords`，
-  最近真正出现过的术语会优先放进去。上一句话作为 `initial_prompt` 提供上下文。
-- **防幻觉**：只有 Silero VAD 判定为人声的片段才送进解码器；另外做 no_speech / logprob 过滤，屏蔽“ご視聴ありがとうございました”“请不吝点赞”这类训练数据残留，并压缩重复循环。
-- **三语界面**：`locales/zh-CN.json`、`ja-JP.json`、`en-US.json`，覆盖主窗口、悬浮窗、提示、错误和导出文件表头，切换后立即生效，不用重启。
-- **防丢失**：每句话同时写入 SQLite（WAL 模式）和恢复日志（fsync）；WAV 每 2 秒更新一次文件头并 fsync。下次启动会自动恢复。
-- **导出**：`.txt`、带时间轴的 `.md`、`.srt`，以及 Word（`.docx`）。
+## 简体中文
 
-## 开发运行
+### 这是什么
+ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，专为中日英混合授课的大学课堂设计。老师在日语、中文、英语之间切换时自动识别语种；录音在后台独立运行，**切到 PPT、PDF、浏览器或最小化窗口都不会中断**。
 
-```bat
-run.bat            :: 第一次运行会创建 .venv 并安装依赖，然后启动桌面模式
-run.bat check      :: 自检（加 --audio 测试录音，--asr 用你自己的录音测试识别，--ui 显示悬浮窗）
-run.bat web        :: 局域网模式（声音仍在这台电脑上采集，平板或手机浏览器可以查看实时字幕）
-```
+### 主要功能
+- **像 Word 听写一样实时出字**：说话时文字每 0.25 秒刷新一次；一句话说完立刻显示草稿，后台大模型精校后原地替换为准确版本。
+- **两种音源**：教室麦克风（带自动增益，可选降噪），以及系统内录（直接录制 Zoom、Teams、网课视频等电脑正在播放的声音）。录音中也能切换。
+- **按硬件自动选择方案**：
+  - 有 NVIDIA 独显时：CUDA float16 加速，使用 large-v3-turbo 模型；
+  - 高性能 CPU：large-v3-turbo int8；
+  - 普通笔记本：small 或 base，控制线程数，减少风扇噪音。
+  - GPU 出错时会自动回退到 CPU。
+- **专业词库**：内置 9 个领域、517 组中日英对照术语，包括政治学、政治思想史、中国政治、法学、经济学（微观/宏观/计量）、金融、商科会计等。
+  - 支持自定义词库和「错词 => 正确词」自动纠正。
+  - 笔记标题和课程标签会作为识别上下文，减少同音词错误。
+- **桌面悬浮字幕**：始终置顶、半透明，可拖动、可缩放，边看课件边看字幕。
+- **三语界面**：简体中文 / 日本語 / English，一键切换，不用重启。
+- **防丢失**：每识别一句就立即保存；意外断电或关闭后，下次启动自动恢复。
+- **导出**：纯文本 `.txt`、带时间轴的 Markdown `.md`、字幕 `.srt`、Word `.docx`。
+- **录音文件转写**：直接把 `.m4a`、`.mp3`、`.mp4` 等文件拖进窗口即可。
 
-装有 NVIDIA 显卡时，`run.bat` 会额外安装 `requirements-gpu.txt`（cuBLAS + cuDNN 的 pip 包，不需要装 CUDA Toolkit）。
-**像 Word 听写一样的实时出字**：说话时 SenseVoice-Small 每 0.25 秒刷新一次临时字幕；一句话说完，立刻先显示它的草稿（虚线框），同时 Whisper 在后台精校，几秒后用准确版本原地替换。SenseVoice 和 Whisper 在两个线程里并行，互不等待。首次使用会自动下载 SenseVoice（228 MB），打包时会一起打进去。
+### 使用方法
+- **直接使用**：在 [Releases](../../releases) 下载 `ClassScribe-win64.zip`，解压后双击 `ClassScribe.exe`，无需安装 Python。
+- **从源码运行**：双击 `run.bat`。第一次运行会自动创建运行环境并安装依赖。
+- **自检**：`run.bat check`（加 `--audio` 测试录音，`--asr` 测试识别，`--ui` 显示悬浮窗）。
+- **打包**：`build_release.bat --with-model small`。
 
-## 打包给朋友
+### 隐私
+所有录音和识别都在本机完成，不会上传任何声音或文字。
 
-```bat
-build_release.bat                     :: → release\ClassScribe-win64.zip
-build_release.bat --with-model small  :: 把 models\small 一起打进去，朋友那边不用再下载
-```
+---
 
-打包后是一个文件夹（onedir），里面有：`ClassScribe.exe`（没有控制台窗口）、`ClassScribe-debug.exe`（带日志窗口）、`使い方（日本語）.txt`。
-打包脚本会先对源码做一次自检，打包完再对生成的 exe 做一次自检。
-`ClassScribe.exe --selfcheck` 可以随时生成诊断报告。
+## 日本語
 
-## 目录
+### 概要
+ClassScribe は、パソコン上だけで動く講義のリアルタイム文字起こしソフトです。日本語・中国語・英語が混ざる大学の授業向けに作られています。先生が言語を切り替えても自動で判別します。録音はバックグラウンドで動くので、**PowerPoint・PDF・ブラウザに切り替えたり、最小化したりしても止まりません**。
 
-| 路径 | 内容 |
+### 主な機能
+- **Word の音声入力のようにすぐ文字が出る**：話している間は 0.25 秒ごとに文字を更新します。一文を話し終えるとすぐ下書きを表示し、裏で高精度モデルが仕上げた正確な文に置き換えます。
+- **2 つの音声入力**：教室のマイク（自動ゲイン、ノイズ低減は任意）と、PC の音声（Zoom・Teams・動画など、パソコンで再生中の音をそのまま録音）。録音中でも切り替えられます。
+- **ハードウェアに合わせて自動設定**：
+  - NVIDIA GPU 搭載 PC：CUDA float16 と large-v3-turbo；
+  - 高性能 CPU：large-v3-turbo int8；
+  - 一般的なノート PC：small または base を、ファンが回りすぎないスレッド数で使用。
+  - GPU でエラーが出たときは自動で CPU に切り替えます。
+- **専門用語集**：9 分野・517 組の日中英対訳用語を内蔵しています（政治学・政治思想史、現代中国政治、法学、ミクロ・マクロ経済学、計量経済学、ファイナンス、経営・会計など）。
+  - マイ用語集を追加でき、「誤 => 正」と書けば自動で修正します。
+  - ノートのタイトルと授業名が認識の手がかりになり、同音異義語の誤りが減ります。
+- **字幕ウィンドウ**：常に最前面に表示される半透明の字幕バーです。ドラッグで移動、サイズ変更もできます。
+- **3 言語の画面**：日本語 / 简体中文 / English を再起動なしで切り替えられます。日本語版 Windows では最初から日本語で表示されます。
+- **停電しても安心**：一文ごとに保存しているので、次回起動時に自動で復元します。
+- **書き出し**：テキスト `.txt`、タイムスタンプ付き Markdown `.md`、字幕 `.srt`、Word `.docx`。
+- **録音ファイルの文字起こし**：`.m4a`、`.mp3`、`.mp4` などをウィンドウにドラッグするだけです。
+
+### 使い方
+- **すぐに使う**：[Releases](../../releases) から `ClassScribe-win64.zip` をダウンロードして展開し、`ClassScribe.exe` をダブルクリックします。Python のインストールは不要です。
+  - 「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」を押してください。
+- **ソースから実行**：`run.bat` をダブルクリックします（初回は自動で環境を準備します）。
+- 詳しい使い方は `docs/使い方（日本語）.txt` をご覧ください。
+
+### プライバシー
+録音も文字起こしもすべてパソコン内で処理します。音声や文字を外部に送ることはありません。
+
+---
+
+## English
+
+### What it is
+ClassScribe is an offline, real-time lecture transcriber for classes that mix **Chinese, Japanese and English**. It detects the language of each sentence automatically. Recording runs in the background, so **switching to PowerPoint, PDFs or a browser, or minimising the window, never stops it**.
+
+### Features
+- **Live text like Word dictation**: the words being spoken refresh every 0.25 s. Each finished sentence appears instantly as a draft, then is replaced in place by the accurate Whisper result.
+- **Two inputs**: a classroom microphone (auto gain, optional noise reduction) or PC audio via WASAPI loopback (Zoom, Teams, lecture videos). You can switch even while recording.
+- **Hardware-adaptive**:
+  - NVIDIA GPU: CUDA float16 with large-v3-turbo;
+  - powerful CPU: large-v3-turbo int8;
+  - ordinary laptop: small or base with a laptop-friendly thread count.
+  - If the GPU fails to initialise, ClassScribe falls back to the CPU automatically.
+- **Subject glossaries**: 517 trilingual terms in 9 domains (political science and political thought, Chinese politics, law, micro/macroeconomics, econometrics, finance, business and accounting).
+  - Add your own glossary, including `wrong => right` correction rules.
+  - The note title and course tag are used as context, which reduces homophone errors.
+- **Floating captions**: an always-on-top, translucent caption bar that you can move and resize.
+- **Trilingual UI**: 简体中文 / 日本語 / English, switchable instantly without a restart.
+- **Crash-safe**: every sentence is saved immediately and restored after a power cut.
+- **Export**: `.txt`, timestamped Markdown `.md`, `.srt` subtitles and Word `.docx`.
+- **File transcription**: drop a `.m4a`, `.mp3` or `.mp4` file onto the window.
+
+### Getting started
+- **Ready to run**: download `ClassScribe-win64.zip` from [Releases](../../releases), unzip it and double-click `ClassScribe.exe`. No Python install is needed.
+- **From source** (Windows): double-click `run.bat`. The first run creates `.venv` and installs the dependencies.
+- **Self-check**: `run.bat check [--audio] [--asr] [--ui]`.
+- **Build a release**: `build_release.bat --with-model small` produces `release\ClassScribe-win64.zip`.
+
+### Privacy
+Everything runs locally. No audio or text ever leaves your computer.
+
+---
+
+### Project layout
+
+| Path | Purpose |
 |---|---|
-| `backend/recorder.py` | 后台录音流水线、断句、识别队列 |
-| `backend/audio_capture.py` | 麦克风 / WASAPI Loopback 采集（PyAudioWPatch → soundcard → sounddevice） |
-| `backend/dsp.py` · `backend/vad.py` | 重采样、高通滤波、降噪、AGC；Silero VAD 流式检测 |
-| `backend/transcriber.py` · `backend/hardware.py` | faster-whisper 引擎、语种策略；硬件检测与分级方案 |
-| `backend/glossary.py` · `glossary/*.txt` | 词库 → hotwords / prompt / 纠错 |
-| `backend/recovery.py` | 崩溃安全 WAV、恢复日志 |
-| `backend/overlay.py` | 置顶悬浮字幕（Tkinter） |
-| `backend/i18n.py` · `locales/*.json` | 三语界面 |
-| `launcher.py` | 桌面模式（主窗口 + 悬浮窗 + 生命周期管理）/ Web 模式 |
-| `selfcheck.py` | 自检 |
-| `ClassScribe.spec` · `build_release.bat` | PyInstaller 打包 |
+| `backend/recorder.py` | Background pipeline: capture → VAD segmentation → instant draft + Whisper final |
+| `backend/audio_capture.py` | Microphone and WASAPI loopback capture (PyAudioWPatch → soundcard → sounddevice) |
+| `backend/transcriber.py` | faster-whisper engine, zh/ja/en language policy, SenseVoice drafts |
+| `backend/hardware.py` | GPU/CPU detection and model tiers |
+| `backend/glossary.py`, `glossary/*.txt` | Glossaries → hotwords, prompt context and correction rules |
+| `backend/overlay.py` | Always-on-top caption bar (Tkinter) |
+| `backend/i18n.py`, `locales/*.json` | zh-CN / ja-JP / en-US language packs |
+| `backend/recovery.py` | Crash-safe WAV writing and sentence journal |
+| `launcher.py`, `selfcheck.py` | Desktop launcher, diagnostics |
+| `ClassScribe.spec`, `build_release.bat` | PyInstaller packaging |
 
-数据都在 `data/` 里（`lectures.db`、`audio/`、`settings.json`、`custom_glossary.txt`、`logs/`），模型在 `models/` 里。和旧版本的数据库兼容。
+Your notes (`data/`) and the downloaded models (`models/`) are kept out of the repository by `.gitignore`.
