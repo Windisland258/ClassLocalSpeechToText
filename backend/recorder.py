@@ -31,13 +31,18 @@ from .dsp import Preprocessor, level_dbfs
 from .events import bus
 from .glossary import clean_topic, glossary
 from .recovery import Journal, WavAppender
+from .sentences import AudioRing, Chunk, Sentence, SentenceAssembler
 from .settings import settings
-from .transcriber import DecodeOptions, LanguageTracker, engine, polish_is_plausible
+from .textclean import worth_saving
+from .transcriber import DecodeOptions, LanguageTracker, Result, engine, polish_is_plausible
 from .vad import FRAME, StreamingVAD
 
 logger = logging.getLogger("classscribe.recorder")
 
 FRAME_SEC = FRAME / SAMPLE_RATE  # 32 ms
+CHUNK_MAX_SEC = 10.0  # the segmenter's longest chunk; whole sentences are assembled from chunks
+CHUNK_PAUSE_SEC = 0.4  # a pause this long ends a chunk (the sentence may still continue)
+WHISPER_PAUSE_SEC, WHISPER_MAX_SEC = 0.8, 15.0  # fallback when SenseVoice is unavailable
 
 
 @dataclass
@@ -51,8 +56,10 @@ class Utterance:
 class Segmenter:
     """Silero-VAD driven sentence segmentation with pre-roll, end padding and smart long-speech splitting."""
 
-    TH_ON = 0.5
-    TH_OFF = 0.35
+    # A laptop microphone at the back of a classroom rarely gives Silero more than 0.4–0.6 for the
+    # lecturer's voice; 0.5 lost quiet phrases. Noise-only frames stay below 0.05 (measured).
+    TH_ON = 0.4
+    TH_OFF = 0.25
     PREROLL_FRAMES = 10  # 320 ms, keeps soft initial consonants
     PAD_FRAMES = 6  # 190 ms after the last speech frame
     MIN_SPEECH_SEC = 0.25
@@ -187,6 +194,8 @@ class Recorder:
         self._wav: WavAppender | None = None
         self._journal: Journal | None = None
         self._segmenter: Segmenter | None = None
+        self._ring = AudioRing(60.0)
+        self._assembler: SentenceAssembler | None = None
         self._tracker = LanguageTracker()
         self._previous: dict[str, str] = {}
         self._last_utt_end = 0
@@ -244,8 +253,10 @@ class Recorder:
             self._last_utt_end = self._base_samples
             db.update_session(session_id, audio_file=wav_path.name)
             self._journal = Journal(session_id)
-            self._segmenter = Segmenter(settings.get("pause_sec"), settings.get("max_sentence_sec"), StreamingVAD())
+            self._segmenter = Segmenter(CHUNK_PAUSE_SEC, CHUNK_MAX_SEC, StreamingVAD())
             self._segmenter.set_base(self._base_samples)
+            self._ring.reset(self._base_samples)
+            self._assembler = None
             self.error = ""
             try:
                 self._open_capture()
@@ -381,11 +392,12 @@ class Recorder:
     def _on_settings(self, changed: dict[str, Any], _all: dict[str, Any]) -> None:
         if self._pre is not None and ({"gain_db", "auto_gain"} & changed.keys()):
             self._pre.update(settings.get("gain_db"), settings.get("auto_gain"))
-        if self._segmenter is not None:
-            if "pause_sec" in changed:
-                self._segmenter.pause_sec = changed["pause_sec"]
-            if "max_sentence_sec" in changed:
-                self._segmenter.max_sec = changed["max_sentence_sec"]
+        if self._assembler is not None and "max_sentence_sec" in changed:
+            self._assembler.max_sec = changed["max_sentence_sec"]
+            self._assembler.hard_max_sec = max(30.0, changed["max_sentence_sec"])
+        if self._assembler is not None and "pause_sec" in changed:
+            self._assembler.hold = changed["pause_sec"]
+            self._assembler.hold_cont = changed["pause_sec"] + 1.5
 
     def _publish_state(self) -> None:
         bus.publish("recorder", sticky=True, recorder=self.status())
@@ -399,7 +411,12 @@ class Recorder:
         pcm = (np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
         assert self._wav is not None and self._segmenter is not None
         self._wav.write(pcm)
+        self._ring.append(x)
         self._produced_since_resume += x.size
+        if engine.has_quick_draft:
+            self._segmenter.pause_sec, self._segmenter.max_sec = CHUNK_PAUSE_SEC, CHUNK_MAX_SEC
+        else:  # Whisper only (no SenseVoice): every chunk is a sentence, so cut at real pauses only
+            self._segmenter.pause_sec, self._segmenter.max_sec = WHISPER_PAUSE_SEC, WHISPER_MAX_SEC
         for utt in self._segmenter.feed(x):
             self._emit_final(utt)
             with self._preview_lock:
@@ -459,6 +476,7 @@ class Recorder:
                     u = self._segmenter.flush()
                     if u is not None:
                         self._emit_final(u)
+                    self._draft_q.put(("flush", None, None))  # pause / source switch: finish the sentence
                     with self._preview_lock:
                         self._preview_req = None
             if now - self._last_status_pub > 1.0:
@@ -472,17 +490,17 @@ class Recorder:
         self._draft_q.put(("end", None, None))
 
     def _emit_final(self, utt: Utterance) -> None:
-        """Sentence finished. With SenseVoice: save its text at once (≈0.1 s), then let Whisper polish it
-        in the background when the PC can keep up. Without SenseVoice: Whisper only."""
+        """A speech chunk ended (short pause). With SenseVoice, chunks are assembled into whole sentences
+        in the draft thread. Without SenseVoice (Whisper only), every chunk is a sentence."""
+        if engine.has_quick_draft:
+            self._draft_q.put(("chunk", utt, None))
+            return
         seg_id = db.new_segment_id()
         # a long silence (break, end of class) starts a fresh context: no stale text in the prompt
         if utt.start_sample - self._last_utt_end > SAMPLE_RATE * 15:
             self._previous = {}
         self._last_utt_end = utt.end_sample
-        if engine.has_quick_draft:
-            self._draft_q.put(("final_fast", utt, seg_id))
-        else:
-            self._asr_q.put(("final", utt, seg_id, None))
+        self._asr_q.put(("final", utt, seg_id, None))
 
     def _decode_options(self) -> DecodeOptions:
         sess_mode = settings.get("language_mode")
@@ -545,57 +563,110 @@ class Recorder:
             if res and res.text and self._asr_q.empty():
                 bus.publish("partial", session_id=sid, text=res.text, language=res.language, start_time=round((start_sample) / SAMPLE_RATE, 2))
 
+    def _new_assembler(self) -> SentenceAssembler:
+        def decode(audio: np.ndarray, speech_ratio: float):
+            res = engine.quick_draft(audio, self._decode_options(), self._tracker, speech_ratio=speech_ratio)
+            return None if res is None else (res.text, res.language, res.confidence)
+
+        max_sec = float(settings.get("max_sentence_sec"))
+        hold = float(settings.get("pause_sec"))
+        return SentenceAssembler(decode, self._ring, max_sec=max_sec, hard_max_sec=max(30.0, max_sec),
+                                 hold=hold, hold_cont=hold + 1.5, language_hint=lambda: self._tracker.dominant()[0])
+
     def _draft_loop(self) -> None:
-        """Word-dictation-like live text: re-decodes the sentence being spoken every ~0.25 s with
-        SenseVoice and shows an instant draft of each finished sentence until Whisper's version arrives."""
+        """Word-dictation-like live text with SenseVoice.
+
+        Speech chunks are merged into whole sentences (see sentences.py); the sentence in progress is shown
+        live and grows as the lecturer speaks, and it is saved once the lecturer has finished it."""
         sid = self.session_id
         last = 0.0
+        interval = 0.25  # live-text refresh; grows automatically on slow PCs
+        shown = ""
+        asm = self._assembler = self._new_assembler()
+
+        def show(partial: str = "") -> None:
+            nonlocal shown
+            pending = asm.pending_text
+            is_en = bool(asm.cur and asm.cur.language == "en")
+            if pending and partial and not is_en:
+                pending = pending.rstrip("。．.")  # the sentence goes on: no full stop in the middle of it
+            joiner = " " if (pending and partial and is_en) else ""
+            text = (pending + joiner + partial).strip()
+            if text == shown:
+                return
+            shown = text
+            start = asm.pending_start
+            bus.publish("partial", session_id=sid, text=text,
+                        language=(asm.cur.language if asm.cur and asm.cur.language else self._tracker.dominant()[0]),
+                        start_time=round((start or 0) / SAMPLE_RATE, 2))
+
+        def commit(sentences: list[Sentence]) -> None:
+            for snt in sentences:
+                self._commit_sentence(sid, snt)
+
         while True:
             try:
-                kind, utt, seg_id = self._draft_q.get(timeout=0.05)
+                kind, utt, _ = self._draft_q.get(timeout=0.05)
             except queue.Empty:
-                kind, utt, seg_id = None, None, None
+                kind, utt = None, None
             if kind == "end":
-                self._asr_q.put(("end", None, None, None))  # after all fast finals have queued their polish
+                commit(asm.flush())
+                show()
+                self._asr_q.put(("end", None, None, None))  # after all sentences have queued their polish
                 break
-            if kind == "final_fast" and utt is not None:
-                self._handle_fast_final(sid, utt, seg_id)
+            if kind == "chunk" and utt is not None:
+                with self._preview_lock:
+                    self._preview_req = None
+                commit(asm.add(Chunk(utt.audio, utt.start_sample, utt.end_sample, utt.speech_ratio)))
+                show()
                 continue
-            if kind == "draft" and utt is not None:
-                res = engine.quick_draft(utt.audio, self._decode_options(), self._tracker)
-                if res is not None:
-                    bus.publish(
-                        "draft",
-                        session_id=sid,
-                        segment={
-                            "id": seg_id,
-                            "session_id": sid,
-                            "start_time": round(utt.start_sample / SAMPLE_RATE, 2),
-                            "end_time": round(utt.end_sample / SAMPLE_RATE, 2),
-                            "text": res.text,
-                            "language": res.language,
-                            "is_starred": 0,
-                            "is_marker": 0,
-                            "note": "",
-                            "created_at": time.time(),
-                        },
-                    )
-                bus.publish("partial", session_id=sid, text="", language="", start_time=0)
+            if kind == "flush":
+                commit(asm.flush())
+                show()
                 continue
-            if not engine.has_quick_draft or not settings.get("fast_preview") or self.state != "recording":
+            seg = self._segmenter
+            if seg is not None and self.state == "recording":
+                done = asm.tick(self._abs_sample(), seg.in_speech)
+                if done:
+                    commit(done)
+                    show()
+            if not settings.get("fast_preview") or self.state != "recording":
                 continue
             now = time.monotonic()
-            if now - last < 0.25:
+            if now - last < interval:
                 continue
             with self._preview_lock:
                 req, self._preview_req = self._preview_req, None
             if req is None:
                 continue
             last = now
-            audio, start_sample = req
+            audio, _start_sample = req
             res = engine.quick_draft(audio, self._decode_options(), self._tracker)
+            took = time.monotonic() - now
+            interval = min(1.5, max(0.25, took * 3))  # keep live text ≤ ~25 % of one CPU core
             if res and res.text:
-                bus.publish("partial", session_id=sid, text=res.text, language=res.language, start_time=round(start_sample / SAMPLE_RATE, 2))
+                show(res.text)
+
+    def _commit_sentence(self, sid: str | None, snt: Sentence) -> None:
+        """A whole sentence is finished: save SenseVoice's text at once, then let Whisper polish it in the
+        background when the PC can keep up."""
+        if not sid or not worth_saving(snt.text, snt.language):
+            return  # a lone 「と」「で」 left between pauses
+        # a long silence (break, end of class) starts a fresh context: no stale text in the prompt
+        if snt.start_sample - self._last_utt_end > SAMPLE_RATE * 15:
+            self._previous = {}
+        self._last_utt_end = snt.end_sample
+        audio = snt.audio if snt.audio is not None else np.concatenate([c.audio for c in snt.chunks])
+        utt = Utterance(audio=audio, start_sample=snt.start_sample, end_sample=snt.end_sample, speech_ratio=snt.speech_ratio)
+        res = Result(snt.text, snt.language, snt.confidence)
+        self._tracker.update(res.language, min(1.0, snt.duration / 4))
+        polish = engine.has_whisper and self._asr_q.qsize() < 2
+        seg_id = db.new_segment_id()
+        self._save_segment(sid, utt, res, seg_id, refining=polish)
+        if polish:
+            self._asr_q.put(("polish", utt, seg_id, res))
+        else:
+            self._remember(res, self._decode_options())
 
     def _save_segment(self, sid: str, utt: Utterance, res, seg_id: str | None, refining: bool = False) -> dict:
         seg = db.add_segment(
@@ -617,21 +688,6 @@ class Recorder:
         if len(res.text) >= 6 and res.confidence >= 0.45:
             self._previous[res.language] = (self._previous.get(res.language, "") + res.text)[-300:]
         glossary.observe(res.text, opts.domains)
-
-    def _handle_fast_final(self, sid: str | None, utt: Utterance, seg_id: str) -> None:
-        opts = self._decode_options()
-        res = engine.quick_draft(utt.audio, opts, self._tracker, speech_ratio=utt.speech_ratio)
-        bus.publish("partial", session_id=sid, text="", language="", start_time=0)
-        if res is None or not sid:
-            return
-        self._tracker.update(res.language, min(1.0, utt.audio.size / SAMPLE_RATE / 4))
-        # Polish with Whisper only if this PC keeps up; otherwise the instant text is the final text.
-        polish = engine.has_whisper and self._asr_q.qsize() < 2
-        self._save_segment(sid, utt, res, seg_id, refining=polish)
-        if polish:
-            self._asr_q.put(("polish", utt, seg_id, res))
-        else:
-            self._remember(res, opts)
 
     def _handle_polish(self, sid: str | None, utt: Utterance, seg_id: str, draft) -> None:
         opts = self._decode_options()
@@ -705,6 +761,7 @@ class Recorder:
                 db.update_session(sid, duration=round(duration, 2))
             self._wav = self._journal = None
             self._segmenter = None
+            self._assembler = None
             self._pre = None
             self._base_samples = 0
             self.state = "idle"

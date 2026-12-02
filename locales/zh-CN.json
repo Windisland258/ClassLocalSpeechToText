@@ -98,7 +98,7 @@
   "settings.auto_gain": "自动增益（老师离麦克风较远时推荐）",
   "settings.noise": "麦克风降噪（风扇、空调等底噪）",
   "settings.pause": "断句停顿",
-  "settings.pause_help": "越小出字越快；越大句子越完整（推荐 0.5–0.8 秒）。",
+  "settings.pause_help": "老师停顿多久才算一句话说完。老师说话常停顿、口头禅多就调大（推荐 1.0 秒）。实时文字不受影响，随说随出。",
   "settings.max_sentence": "单句最长",
   "settings.compute_mode": "计算设备",
   "settings.model": "识别模型",

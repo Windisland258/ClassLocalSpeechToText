@@ -49,7 +49,15 @@ class _SileroStream:
         self.style = "hc" if {"h", "c"} <= names else "state"
         self.reset()
 
+    # Silero's recurrent state drifts during hour-long streams: after ~10 min the model reports only
+    # ~35 % of clearly audible lecture speech as speech (measured on a real 100-min class), which cut
+    # sentences into fragments and lost quiet phrases. Refreshing the state every few seconds of
+    # non-speech keeps it as sensitive as at the start of a recording.
+    REFRESH_FRAMES = 250  # 8 s
+    FORCE_REFRESH_FRAMES = 625  # 20 s
+
     def reset(self) -> None:
+        self.since_reset = 0
         self.h = np.zeros((1, 1, 128), dtype=np.float32)
         self.c = np.zeros((1, 1, 128), dtype=np.float32)
         self.state = np.zeros((2, 1, 128), dtype=np.float32)
@@ -62,7 +70,13 @@ class _SileroStream:
             out, self.h, self.c = self.session.run(None, {"input": x, "h": self.h, "c": self.c})
         else:
             out, self.state = self.session.run(None, {"input": x, "state": self.state, "sr": np.array(SR, dtype=np.int64)})
-        return float(np.asarray(out).reshape(-1)[0])
+        p = float(np.asarray(out).reshape(-1)[0])
+        self.since_reset += 1
+        if (self.since_reset >= self.REFRESH_FRAMES and p < 0.15) or self.since_reset >= self.FORCE_REFRESH_FRAMES:
+            context = self.context
+            self.reset()
+            self.context = context
+        return p
 
 
 class _EnergyStream:

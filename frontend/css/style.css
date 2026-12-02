@@ -1218,7 +1218,9 @@ kbd {
   font-size: 15px;
   line-height: 1.7;
   color: var(--text-muted);
-  font-style: italic;
+  /* the sentence being spoken: grows live, becomes a normal line once the lecturer finishes it */
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Drag Overlay */

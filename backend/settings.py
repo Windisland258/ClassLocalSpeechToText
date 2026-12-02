@@ -23,8 +23,8 @@ DEFAULTS: dict[str, Any] = {
     "gain_db": 0.0,  # manual pre-gain, -12..+24
     "auto_gain": True,
     "noise_reduction": False,  # mic only; off by default (Whisper copes well with steady noise)
-    "pause_sec": 0.5,  # silence needed to end a sentence
-    "max_sentence_sec": 12.0,
+    "pause_sec": 1.0,  # how long the lecturer must pause before a sentence counts as finished
+    "max_sentence_sec": 20.0,
     # Recognition
     "compute_mode": "auto",  # auto | gpu | cpu
     "model": "auto",  # auto | <whisper model id>
@@ -50,8 +50,8 @@ _VALIDATORS: dict[str, Callable[[Any], Any]] = {
     "gain_db": lambda v: max(-12.0, min(24.0, float(v))),
     "auto_gain": bool,
     "noise_reduction": bool,
-    "pause_sec": lambda v: max(0.3, min(2.0, float(v))),
-    "max_sentence_sec": lambda v: max(6.0, min(28.0, float(v))),
+    "pause_sec": lambda v: max(0.5, min(3.0, float(v))),
+    "max_sentence_sec": lambda v: max(10.0, min(30.0, float(v))),
     "compute_mode": lambda v: v if v in ("auto", "gpu", "cpu") else None,
     "model": lambda v: v if v == "auto" or v in MODEL_IDS else None,  # old ids (small, medium…) → auto
     "language_mode": lambda v: v if v in LANGUAGE_MODES else None,
@@ -85,9 +85,10 @@ class Settings:
             if raw.get("model") not in (None, "auto", *MODEL_IDS):
                 raw["model"] = "auto"
                 self._data["model"] = "auto"
-            if raw.get("pause_sec") == 0.6:
+            # v0.68: sentences are assembled from chunks; the old "cut at every 0.5 s pause" values go
+            if raw.get("pause_sec") in (0.5, 0.6):
                 raw["pause_sec"] = DEFAULTS["pause_sec"]
-            if raw.get("max_sentence_sec") == 15.0:
+            if raw.get("max_sentence_sec") in (12.0, 15.0):
                 raw["max_sentence_sec"] = DEFAULTS["max_sentence_sec"]
             if set(raw.get("glossary_domains") or []) == old_default:
                 raw["glossary_domains"] = DEFAULTS["glossary_domains"]

@@ -63,7 +63,7 @@ for _d in (DATA_DIR, AUDIO_DIR, RECOVERY_DIR, LOG_DIR, MODELS_DIR):
 
 SAMPLE_RATE = 16000
 APP_NAME = "ClassScribe"
-APP_VERSION = "0.67"
+APP_VERSION = "0.68"
 
 # Recognition models.
 # - sensevoice-small: SenseVoice-Small (sherpa-onnx, int8). Non-autoregressive, ~0.1 s per sentence on an

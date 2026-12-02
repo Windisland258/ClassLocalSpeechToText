@@ -30,6 +30,7 @@ from .config import MODELS_DIR, PREVIEW_MODEL_ID, SAMPLE_RATE
 from .downloader import ensure_model_downloaded, is_model_downloaded
 from .events import bus
 from .glossary import glossary
+from .textclean import remove_fillers, remove_stutters, tidy_punctuation
 from .hardware import HardwareInfo, InferencePlan, cpu_fallback_plan, detect, plan_inference
 
 logger = logging.getLogger("classscribe.transcriber")
@@ -134,19 +135,23 @@ def collapse_repeats(text: str) -> str:
     return REPEAT_RE.sub(lambda m: m.group(1) * 2 if len(m.group(1)) <= 2 else m.group(1), text)
 
 
-def clean_text(text: str, lang: str, simplify_zh: bool) -> str:
+def clean_text(text: str, lang: str, simplify_zh: bool, fillers: bool = True, domains: list[str] | None = None) -> str:
     text = re.sub(r"\s+", " ", text or "").strip()
     text = CJK_SPACE_RE.sub("", text)
     text = re.sub(r"\s+([，。！？；：、,.!?;:])", r"\1", text)
     if lang == "zh" and simplify_zh and zhconv is not None:
         text = zhconv.convert(text, "zh-cn")
     text = glossary.apply_rules(text)
+    if domains is not None:
+        text = glossary.fuzzy_fix(text, domains, lang)
     text = collapse_repeats(text)
     # drop a sentence repeated back-to-back (「2014 シナレ。2014 シナレ。」)
     parts = [x for x in SENT_SPLIT_RE.split(text) if x.strip()]
     deduped = [x for i, x in enumerate(parts) if i == 0 or x.strip() != parts[i - 1].strip()]
     text = (" " if lang == "en" else "").join(x.strip() for x in deduped)
-    return text.strip()
+    if fillers:
+        text = remove_stutters(remove_fillers(text, lang))
+    return tidy_punctuation(text, lang)
 
 
 def is_hallucination(text: str, no_speech_prob: float, duration: float, speech_ratio: float) -> bool:
@@ -443,7 +448,7 @@ class TranscriptionEngine:
         Whisper is busy polishing the previous sentence."""
         if self._sv is None:
             return None
-        audio = audio[-SAMPLE_RATE * 15:]
+        audio = audio[-SAMPLE_RATE * 40:]
         mode = opts.language_mode
         with self._sv_lock:
             try:
@@ -466,7 +471,7 @@ class TranscriptionEngine:
             lang = raw_lang
         else:
             lang = tracker.dominant()[0]
-        text = clean_text(raw, lang, opts.simplify_zh)
+        text = clean_text(raw, lang, opts.simplify_zh, domains=opts.domains)
         if not text or PUNCT_ONLY.match(text):
             return None
         if speech_ratio is not None and is_hallucination(text, 0.0, audio.size / SAMPLE_RATE, speech_ratio):
@@ -593,7 +598,7 @@ class TranscriptionEngine:
         if not texts:
             return None
         joiner = " " if lang == "en" else ""
-        text = clean_text(joiner.join(t.strip() for t in texts), lang, opts.simplify_zh)
+        text = clean_text(joiner.join(t.strip() for t in texts), lang, opts.simplify_zh, domains=opts.domains)
         avg_lp = float(np.mean(logps))
         max_nsp = float(np.max(nsp))
         if is_hallucination(text, max_nsp, dur, speech_ratio) or is_prompt_echo(text, prompt, hotwords):
@@ -675,7 +680,7 @@ class TranscriptionEngine:
                 seg_lang = lang or guess_language_from_text(s.text, info.language if info.language in TARGET_LANGS else "en")
                 if opts.language_mode == "auto_cjk_en" and seg_lang not in TARGET_LANGS:
                     seg_lang = guess_language_from_text(s.text, "ja")
-                text = clean_text(s.text, seg_lang, opts.simplify_zh)
+                text = clean_text(s.text, seg_lang, opts.simplify_zh, domains=opts.domains)
                 if is_hallucination(text, s.no_speech_prob, s.end - s.start, 1.0) or is_prompt_echo(text, None, hotwords):
                     if on_progress:
                         on_progress(float(s.end), total, None, s.start, s.end)
@@ -689,27 +694,40 @@ class TranscriptionEngine:
 
 
 def _transcribe_file_fast_impl(self, audio, total, opts, on_progress):
-    """SenseVoice-only file transcription: Silero-VAD sentences, each decoded in ~0.1 s."""
-    from .recorder import Segmenter
+    """SenseVoice-only file transcription: Silero-VAD chunks assembled into whole sentences."""
+    from .recorder import CHUNK_MAX_SEC, CHUNK_PAUSE_SEC, Segmenter
+    from .sentences import ArraySource, Chunk, SentenceAssembler
     from .vad import StreamingVAD
 
-    seg = Segmenter(0.6, 15.0, StreamingVAD())
+    seg = Segmenter(CHUNK_PAUSE_SEC, CHUNK_MAX_SEC, StreamingVAD())
     tracker = LanguageTracker()
     counts: dict[str, int] = {}
-    utts = []
+
+    def decode(x, speech_ratio):
+        res = self.quick_draft(x, opts, tracker, speech_ratio=speech_ratio)
+        return None if res is None else (res.text, res.language, res.confidence)
+
+    asm = SentenceAssembler(decode, ArraySource(audio), language_hint=lambda: tracker.dominant()[0])
+
+    def emit(sentences):
+        from .textclean import worth_saving
+
+        for s in sentences:
+            if not worth_saving(s.text, s.language):
+                continue
+            start, end = s.start_sample / SAMPLE_RATE, s.end_sample / SAMPLE_RATE
+            counts[s.language] = counts.get(s.language, 0) + 1
+            tracker.update(s.language, min(1.0, (end - start) / 4))
+            if on_progress:
+                on_progress(end, total, Result(s.text, s.language, s.confidence), start, end)
+
     for k in range(0, len(audio), SAMPLE_RATE):
-        utts += seg.feed(audio[k:k + SAMPLE_RATE])
+        for u in seg.feed(audio[k:k + SAMPLE_RATE]):
+            emit(asm.add(Chunk(u.audio, u.start_sample, u.end_sample, u.speech_ratio)))
     last = seg.flush()
     if last is not None:
-        utts.append(last)
-    for u in utts:
-        res = self.quick_draft(u.audio, opts, tracker)
-        start, end = u.start_sample / SAMPLE_RATE, u.end_sample / SAMPLE_RATE
-        if res is not None:
-            counts[res.language] = counts.get(res.language, 0) + 1
-            tracker.update(res.language, min(1.0, (end - start) / 4))
-        if on_progress:
-            on_progress(end, total, res, start, end)
+        emit(asm.add(Chunk(last.audio, last.start_sample, last.end_sample, last.speech_ratio)))
+    emit(asm.flush())
     primary = max(counts, key=counts.get) if counts else "auto"
     return total, primary
 

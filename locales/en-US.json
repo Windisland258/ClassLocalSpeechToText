@@ -98,7 +98,7 @@
   "settings.auto_gain": "Automatic gain (recommended when the lecturer is far away)",
   "settings.noise": "Microphone noise reduction (fans, air conditioning)",
   "settings.pause": "Sentence pause",
-  "settings.pause_help": "Shorter = text appears sooner; longer = more complete sentences (0.5–0.8 s recommended).",
+  "settings.pause_help": "How long the speaker must pause before a sentence counts as finished. Raise it for lecturers who pause a lot (1.0 s recommended). Live text still appears instantly.",
   "settings.max_sentence": "Max sentence length",
   "settings.compute_mode": "Compute device",
   "settings.model": "Recognition model",

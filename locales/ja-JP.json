@@ -98,7 +98,7 @@
   "settings.auto_gain": "自動ゲイン調整（先生の声が遠いときにおすすめ）",
   "settings.noise": "マイクのノイズ低減（ファン・空調の音など）",
   "settings.pause": "文の区切り（無音の長さ）",
-  "settings.pause_help": "短いほど早く表示され、長いほど一文がまとまります（おすすめ 0.5〜0.8 秒）。",
+  "settings.pause_help": "先生がどのくらい間を置いたら一文の終わりとみなすか。間や口癖が多い先生なら長めに（おすすめ 1.0 秒）。リアルタイム表示の速さは変わりません。",
   "settings.max_sentence": "一文の最大長",
   "settings.compute_mode": "計算方式",
   "settings.model": "認識モデル",

@@ -230,13 +230,13 @@
             <label><input type="checkbox" id="chkNoise" /> <span data-i18n="settings.noise">麦克风降噪（风扇 / 空调底噪）</span></label>
           </div>
           <div class="form-group">
-            <label for="pauseRange"><span data-i18n="settings.pause">断句停顿</span>: <strong id="pauseRangeVal">0.6</strong></label>
-            <input type="range" id="pauseRange" min="0.3" max="1.6" step="0.1" value="0.6" />
+            <label for="pauseRange"><span data-i18n="settings.pause">断句停顿</span>: <strong id="pauseRangeVal">1.0</strong></label>
+            <input type="range" id="pauseRange" min="0.5" max="2.5" step="0.1" value="1.0" />
             <small data-i18n="settings.pause_help">越小出字越快；越大句子越完整（推荐 0.5–0.8 秒）。</small>
           </div>
           <div class="form-group">
-            <label for="maxSentRange"><span data-i18n="settings.max_sentence">单句最长</span>: <strong id="maxSentVal">15</strong></label>
-            <input type="range" id="maxSentRange" min="8" max="25" step="1" value="15" />
+            <label for="maxSentRange"><span data-i18n="settings.max_sentence">单句最长</span>: <strong id="maxSentVal">20</strong></label>
+            <input type="range" id="maxSentRange" min="10" max="30" step="1" value="20" />
           </div>
           <div class="info-box" id="audioBackendInfo"></div>
         </div>

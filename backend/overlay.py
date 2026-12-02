@@ -221,7 +221,7 @@ class Overlay:
             fam = TEXT_FONTS.get(lang, self._ui_font())
             self.text.tag_configure(f"old_{lang}", foreground="#94a3b8", font=(fam, small))
             self.text.tag_configure(f"new_{lang}", foreground=FG, font=(fam, size))
-            self.text.tag_configure(f"part_{lang}", foreground=LANG_COLORS.get(lang, DIM), font=(fam, size, "italic"))
+            self.text.tag_configure(f"part_{lang}", foreground=LANG_COLORS.get(lang, DIM), font=(fam, size))
         self.text.tag_configure("hint", foreground=DIM, font=(self._ui_font(), max(11, size - 4)))
 
     def _render_text(self) -> None:

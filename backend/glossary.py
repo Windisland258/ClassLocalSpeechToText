@@ -62,6 +62,11 @@ def domains_for_topic(topic: str, domains: list[str]) -> list[str]:
     return [d for d in domains if any(k.lower() in low for k in DOMAIN_KEYWORDS.get(d, []))]
 
 _FULLWIDTH_ALNUM = {c: c - 0xFEE0 for c in list(range(0xFF10, 0xFF1A)) + list(range(0xFF21, 0xFF3B)) + list(range(0xFF41, 0xFF5B))}
+_CJK_TERM_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々・ー]+")
+_HIRAGANA_RE = re.compile(r"[\u3040-\u309f]")
+_KATAKANA_RE = re.compile(r"[\u30a0-\u30ff]")
+_KANJI_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff々]")
+_NOT_TERM_RE = re.compile(r"[\s、。，,.!?！？「」『』（）()]")
 _ACRONYM_RE = re.compile(r"\(([A-Za-z0-9&/\-\.]{2,10})\)")
 
 
@@ -228,6 +233,81 @@ class Glossary:
         limit = 300 if lang == "en" else 120
         head = TOPIC_PROMPT.get(lang, TOPIC_PROMPT["en"]).format(topic=topic) if topic else ""
         return (head + prev[-limit:]).strip()
+
+    # ---- fuzzy term repair
+    def _fuzzy_forms(self, domains: list[str], lang: str) -> list[tuple[str, bool]]:
+        key = (tuple(domains), len(self._custom_terms), lang)
+        cached = getattr(self, "_fuzzy_cache", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        forms: dict[str, bool] = {}
+        for d in domains:
+            for t in self._domains.get(d, []):
+                f = t.zh if lang == "zh" else t.ja
+                if f and _CJK_TERM_RE.fullmatch(f):
+                    forms.setdefault(f, False)
+        for t in self._custom_terms:
+            for f in ((t.zh,) if lang == "zh" else (t.ja,)):
+                if f and _CJK_TERM_RE.fullmatch(f):
+                    forms[f] = True
+        out = sorted(forms.items(), key=lambda x: -len(x[0]))
+        self._fuzzy_cache = (key, out)
+        return out
+
+    def fuzzy_fix(self, text: str, domains: list[str], lang: str = "ja") -> str:
+        """Repair glossary terms the recogniser got one character wrong — 「発展途両国」→「発展途上国」,
+        「文化財革命」→「文化大革命」. Only long terms (≥5 chars; ≥3 for the user's own terms, so adding
+        「人民公社」 to 我的词汇 also repairs 「人金公社」), one wrong character (two for ≥7 chars), never
+        a particle in the middle, and never when the text already is another known term. Shorter
+        built-in terms are left alone: 4-character words collide with real words (国会主権/国民主権)."""
+        if not text or lang not in ("ja", "zh") or (not domains and not self._custom_terms):
+            return text
+        with self._lock:
+            forms = self._fuzzy_forms(list(domains or []), lang)
+        known = {f for f, _ in forms}
+        chars = set(text)
+        for form, custom in forms:
+            n = len(form)
+            if n < (3 if custom else 5) or form in text:
+                continue
+            maxd = 2 if n >= 7 else 1
+            if sum(1 for c in form if c in chars) < n - maxd:
+                continue
+            i = 0
+            while i + n <= len(text):
+                w = text[i:i + n]
+                d = sum(1 for a, b in zip(w, form) if a != b)
+                if 0 < d <= maxd and w not in known and not _NOT_TERM_RE.search(w) and self._fuzzy_ok(w, form, custom, text, i):
+                    text = text[:i] + form + text[i + n:]
+                    chars = set(text)
+                    i += n
+                    continue
+                i += 1
+        return text
+
+    @staticmethod
+    def _fuzzy_ok(w: str, form: str, custom: bool, text: str, i: int) -> bool:
+        n = len(form)
+        diff = [k for k in range(n) if w[k] != form[k]]
+        if w[0] != form[0] and w[-1] != form[-1]:
+            return False  # both ends wrong: a different word, not a misheard term
+        if custom:
+            return True  # the user's own terms: trust them a little more
+        if _HIRAGANA_RE.search(form):
+            return False  # phrase-like terms (中国の夢) would match 「中国の＋anything」
+        if any(_HIRAGANA_RE.match(w[k]) for k in diff):
+            return False  # a particle where the term has a kanji: different words (国民の権利 ≠ 国民主権)
+        if len(_KATAKANA_RE.findall(form)) * 2 >= n and len(diff) > 1:
+            return False  # loanwords share endings (〜ーション): one wrong sound at most
+        if len(diff) > 1 and (w[0] != form[0] or w[-1] != form[-1]):
+            return False
+        if diff[0] == 0:
+            return False  # a wrong first character usually means the window started mid-word
+        if diff[-1] == n - 1:
+            nxt = text[i + n:i + n + 1]
+            if n < 5 or (nxt and _KANJI_RE.match(nxt)):
+                return False  # 4-char words differing at the end are usually other real words (政治学科/政治学史)
+        return True
 
     # ---- post-correction
     def apply_rules(self, text: str) -> str:

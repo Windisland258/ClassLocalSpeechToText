@@ -312,8 +312,8 @@ def c_asr(wav: str | None):
     path = Path(wav) if wav else next(iter(sorted((APP_DIR / "data" / "audio").glob("*.wav"), key=lambda p: p.stat().st_size)), None)
     if path is None or not path.exists():
         return "WARN no audio file to test (pass --asr path\\to\\file.wav)"
-    audio = engine.load_audio_file(path)
-    audio = audio[16000 * 30: 16000 * 50] if len(audio) > 16000 * 60 else audio[: 16000 * 20]
+    full = engine.load_audio_file(path)
+    audio = full[16000 * 30: 16000 * 50] if len(full) > 16000 * 60 else full[: 16000 * 20]
     t0 = time.time()
     engine.load("auto", "auto")
     load_s = time.time() - t0
@@ -326,6 +326,16 @@ def c_asr(wav: str | None):
         t0 = time.time()
         res = engine.transcribe_utterance(audio, opts, LanguageTracker())
         out.append(f"polished: {time.time() - t0:.2f}s → {(res.text if res else '(none)')[:80]}")
+    if engine.has_quick_draft and len(full) > 16000 * 30:
+        # whole-sentence assembly on up to 2 minutes of the recording (same code path as live recording)
+        part = full[16000 * 30: 16000 * 150] if len(full) > 16000 * 160 else full[: 16000 * 120]
+        sents: list[str] = []
+        t0 = time.time()
+        engine._transcribe_file_fast(part, len(part) / 16000, opts, lambda e, tot, r, s0, s1: r and sents.append(r.text))
+        took = time.time() - t0
+        frag = sum(1 for x in sents if len(x) < 6)
+        out.append(f"sentences: {len(sents)} in {len(part)/16000:.0f}s audio, {frag} fragments, {took:.1f}s "
+                   f"({len(part)/16000/max(took, 0.01):.0f}x realtime); e.g. 「{(max(sents, key=len) if sents else '')[:60]}」")
     return " | ".join(out)
 
 
