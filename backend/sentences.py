@@ -122,7 +122,7 @@ class SentenceAssembler:
         max_sec: float = 20.0,
         hard_max_sec: float = 30.0,
         hold: float = 1.1,
-        hold_cont: float = 2.6,
+        hold_cont: float = 3.0,
         language_hint: Callable[[], str] | None = None,
     ) -> None:
         self.decode = decode

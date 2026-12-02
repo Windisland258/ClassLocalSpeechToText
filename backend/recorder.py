@@ -397,7 +397,7 @@ class Recorder:
             self._assembler.hard_max_sec = max(30.0, changed["max_sentence_sec"])
         if self._assembler is not None and "pause_sec" in changed:
             self._assembler.hold = changed["pause_sec"]
-            self._assembler.hold_cont = changed["pause_sec"] + 1.5
+            self._assembler.hold_cont = changed["pause_sec"] + 2.0
 
     def _publish_state(self) -> None:
         bus.publish("recorder", sticky=True, recorder=self.status())
@@ -571,7 +571,7 @@ class Recorder:
         max_sec = float(settings.get("max_sentence_sec"))
         hold = float(settings.get("pause_sec"))
         return SentenceAssembler(decode, self._ring, max_sec=max_sec, hard_max_sec=max(30.0, max_sec),
-                                 hold=hold, hold_cont=hold + 1.5, language_hint=lambda: self._tracker.dominant()[0])
+                                 hold=hold, hold_cont=hold + 2.0, language_hint=lambda: self._tracker.dominant()[0])
 
     def _draft_loop(self) -> None:
         """Word-dictation-like live text with SenseVoice.

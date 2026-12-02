@@ -199,6 +199,10 @@ def sentence_state(text: str, lang: str) -> str:
         return "end"
     if _JA_CONT.search(core):
         return "cont"
+    if re.search(rf"[{KANJI}{KATA}A-Za-z0-9]$", core):
+        # a bare noun (「中東地域」「アフリカ？」): spoken Japanese rarely ends a sentence there —
+        # usually a list or a thought still going on
+        return "cont"
     if _JA_MEDIUM.search(core):
         return "maybe"
     return "maybe"
