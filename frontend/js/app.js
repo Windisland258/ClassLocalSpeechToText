@@ -382,7 +382,7 @@ function buildDocumentViewHtml(segs) {
           const space = prev && /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(txt);
           prev = txt;
           if (s.note) notes.push(s.note);
-          return `${space ? " " : ""}<span class="doc-sent${s.is_starred ? " starred" : ""}${s._draft ? " refining" : ""}" data-doc-star="${s.id}" title="${escapeHtml(t("doc.sent_tip"))}">${escapeHtml(txt)}</span>`;
+          return `${space ? " " : ""}<span class="doc-sent${s.is_starred ? " starred" : ""}${s._draft || s.refining ? " refining" : ""}" data-doc-star="${s.id}" title="${escapeHtml(t("doc.sent_tip"))}">${escapeHtml(txt)}</span>`;
         })
         .join("");
       const notesHtml = notes.map((n) => `<div class="doc-para-note">${escapeHtml(t("seg.note_prefix"))}${escapeHtml(n)}</div>`).join("");
@@ -414,7 +414,7 @@ function buildSegmentHtml(seg) {
   }
   const cls = LANG_CLS[seg.language] || "";
   return `
-    <article class="segment-card ${seg.is_starred ? "starred" : ""} ${seg._draft ? "draft" : ""}" data-seg-id="${seg.id}">
+    <article class="segment-card ${seg.is_starred ? "starred" : ""} ${seg._draft || seg.refining ? "draft" : ""}" data-seg-id="${seg.id}">
       <div class="segment-header">
         <div class="segment-meta">
           <button class="timestamp-btn" data-seek="${seg.start_time}" title="${escapeHtml(t("seg.seek"))}">${formatTime(seg.start_time)}</button>
@@ -427,7 +427,7 @@ function buildSegmentHtml(seg) {
           <button class="seg-act-btn" data-del-seg="${seg.id}" title="${escapeHtml(t("seg.delete"))}">🗑</button>
         </div>
       </div>
-      <div class="segment-text" contenteditable="${seg._draft ? "false" : "true"}" spellcheck="false" data-edit-seg="${seg.id}">${escapeHtml(seg.text)}</div>
+      <div class="segment-text" contenteditable="${seg._draft || seg.refining ? "false" : "true"}" spellcheck="false" data-edit-seg="${seg.id}">${escapeHtml(seg.text)}</div>
       <div class="segment-note-box ${seg.note ? "" : "hidden"}" data-note-box="${seg.id}">
         <span>📝</span>
         <input type="text" class="segment-note-input" data-note-input="${seg.id}" value="${escapeHtml(seg.note || "")}" placeholder="${escapeHtml(t("seg.note_ph"))}" />
@@ -472,18 +472,47 @@ function renderTranscript(scrollBottom = false) {
   }
 }
 
+let docRenderTimer = null;
+
+function scheduleFullRender(scroll) {
+  // Document view regroups paragraphs: re-render at most twice a second, not on every sentence
+  if (docRenderTimer) return;
+  docRenderTimer = setTimeout(() => {
+    docRenderTimer = null;
+    renderTranscript(scroll);
+  }, 500);
+}
+
 function upsertSegment(seg, scroll) {
   const sess = state.currentSession;
   if (!sess || seg.session_id !== sess.id) return;
+  const listEl = el("segmentsList");
   const idx = sess.segments.findIndex((s) => s.id === seg.id);
-  if (idx >= 0) sess.segments[idx] = seg;
+  const isNew = idx < 0;
+  if (!isNew) sess.segments[idx] = seg;
   else {
     sess.segments.push(seg);
     sess.segments.sort((a, b) => a.start_time - b.start_time || a.created_at - b.created_at);
   }
-  const editing = document.activeElement && el("segmentsList").contains(document.activeElement);
-  if (!editing) renderTranscript(scroll);
-  else updateFilterCounts();
+  updateFilterCounts();
+  const editing = document.activeElement && listEl.contains(document.activeElement);
+  if (editing) return;
+  const plain = state.viewMode === "timeline" && state.filter === "all" && !state.searchQuery.trim();
+  if (!plain || el("emptyState").offsetParent !== null || !listEl.firstElementChild) {
+    if (state.viewMode === "document") scheduleFullRender(scroll);
+    else renderTranscript(scroll);
+    return;
+  }
+  // Fast path for long lectures: touch only the one card instead of rebuilding hundreds of them
+  const html = buildSegmentHtml(seg);
+  const existing = listEl.querySelector(`[data-seg-id="${seg.id}"]`);
+  if (existing) existing.outerHTML = html;
+  else if (sess.segments[sess.segments.length - 1].id === seg.id) listEl.insertAdjacentHTML("beforeend", html);
+  else return renderTranscript(scroll);
+  if (scroll && el("chkAutoScroll").checked) {
+    const c = el("transcriptContainer");
+    c.scrollTop = c.scrollHeight;
+  }
 }
 
 function applyViewMode(mode) {

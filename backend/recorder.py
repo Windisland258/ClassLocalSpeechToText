@@ -32,7 +32,7 @@ from .events import bus
 from .glossary import clean_topic, glossary
 from .recovery import Journal, WavAppender
 from .settings import settings
-from .transcriber import DecodeOptions, LanguageTracker, engine
+from .transcriber import DecodeOptions, LanguageTracker, engine, polish_is_plausible
 from .vad import FRAME, StreamingVAD
 
 logger = logging.getLogger("classscribe.recorder")
@@ -189,6 +189,7 @@ class Recorder:
         self._segmenter: Segmenter | None = None
         self._tracker = LanguageTracker()
         self._previous: dict[str, str] = {}
+        self._last_utt_end = 0
         self._base_samples = 0
         self._capture_rate = 48000
         self._reset_clock()
@@ -240,6 +241,7 @@ class Recorder:
             wav_path = AUDIO_DIR / f"{session_id}.wav"
             self._wav = WavAppender(wav_path)
             self._base_samples = self._wav.samples
+            self._last_utt_end = self._base_samples
             db.update_session(session_id, audio_file=wav_path.name)
             self._journal = Journal(session_id)
             self._segmenter = Segmenter(settings.get("pause_sec"), settings.get("max_sentence_sec"), StreamingVAD())
@@ -467,16 +469,20 @@ class Recorder:
             u = self._segmenter.flush()
             if u is not None:
                 self._emit_final(u)
-        self._asr_q.put(("end", None, None))
         self._draft_q.put(("end", None, None))
 
     def _emit_final(self, utt: Utterance) -> None:
-        """Sentence finished: instant draft (SenseVoice) and accurate final (Whisper) run in parallel.
-        Both use the same id, so the final simply replaces the draft in the UI."""
+        """Sentence finished. With SenseVoice: save its text at once (≈0.1 s), then let Whisper polish it
+        in the background when the PC can keep up. Without SenseVoice: Whisper only."""
         seg_id = db.new_segment_id()
-        if engine.has_quick_draft and settings.get("fast_preview"):
-            self._draft_q.put(("draft", utt, seg_id))
-        self._asr_q.put(("final", utt, seg_id))
+        # a long silence (break, end of class) starts a fresh context: no stale text in the prompt
+        if utt.start_sample - self._last_utt_end > SAMPLE_RATE * 15:
+            self._previous = {}
+        self._last_utt_end = utt.end_sample
+        if engine.has_quick_draft:
+            self._draft_q.put(("final_fast", utt, seg_id))
+        else:
+            self._asr_q.put(("final", utt, seg_id, None))
 
     def _decode_options(self) -> DecodeOptions:
         sess_mode = settings.get("language_mode")
@@ -508,13 +514,16 @@ class Recorder:
         sid = self.session_id
         while True:
             try:
-                kind, utt, seg_id = self._asr_q.get(timeout=0.15)
+                kind, utt, seg_id, draft = self._asr_q.get(timeout=0.15)
             except queue.Empty:
-                kind, utt, seg_id = None, None, None
+                kind, utt, seg_id, draft = None, None, None, None
             if kind == "end":
                 break
             if kind == "final" and utt is not None:
                 self._handle_final(sid, utt, seg_id)
+                continue
+            if kind == "polish" and utt is not None:
+                self._handle_polish(sid, utt, seg_id, draft)
                 continue
             # idle and no SenseVoice: produce Whisper draft subtitles for the sentence in progress
             if engine.has_quick_draft or not settings.get("fast_preview") or not engine.is_ready() or self.state != "recording":
@@ -547,7 +556,11 @@ class Recorder:
             except queue.Empty:
                 kind, utt, seg_id = None, None, None
             if kind == "end":
+                self._asr_q.put(("end", None, None, None))  # after all fast finals have queued their polish
                 break
+            if kind == "final_fast" and utt is not None:
+                self._handle_fast_final(sid, utt, seg_id)
+                continue
             if kind == "draft" and utt is not None:
                 res = engine.quick_draft(utt.audio, self._decode_options(), self._tracker)
                 if res is not None:
@@ -584,6 +597,63 @@ class Recorder:
             if res and res.text:
                 bus.publish("partial", session_id=sid, text=res.text, language=res.language, start_time=round(start_sample / SAMPLE_RATE, 2))
 
+    def _save_segment(self, sid: str, utt: Utterance, res, seg_id: str | None, refining: bool = False) -> dict:
+        seg = db.add_segment(
+            session_id=sid,
+            start_time=round(utt.start_sample / SAMPLE_RATE, 2),
+            end_time=round(utt.end_sample / SAMPLE_RATE, 2),
+            text=res.text,
+            language=res.language,
+            confidence=res.confidence,
+            seg_id=seg_id,
+        )
+        if self._journal is not None:
+            self._journal.append(seg)
+        bus.publish("segment", session_id=sid, segment={**seg, "refining": refining})
+        return seg
+
+    def _remember(self, res, opts) -> None:
+        # only clean, substantial sentences become context for the next one (prevents feedback loops)
+        if len(res.text) >= 6 and res.confidence >= 0.45:
+            self._previous[res.language] = (self._previous.get(res.language, "") + res.text)[-300:]
+        glossary.observe(res.text, opts.domains)
+
+    def _handle_fast_final(self, sid: str | None, utt: Utterance, seg_id: str) -> None:
+        opts = self._decode_options()
+        res = engine.quick_draft(utt.audio, opts, self._tracker, speech_ratio=utt.speech_ratio)
+        bus.publish("partial", session_id=sid, text="", language="", start_time=0)
+        if res is None or not sid:
+            return
+        self._tracker.update(res.language, min(1.0, utt.audio.size / SAMPLE_RATE / 4))
+        # Polish with Whisper only if this PC keeps up; otherwise the instant text is the final text.
+        polish = engine.has_whisper and self._asr_q.qsize() < 2
+        self._save_segment(sid, utt, res, seg_id, refining=polish)
+        if polish:
+            self._asr_q.put(("polish", utt, seg_id, res))
+        else:
+            self._remember(res, opts)
+
+    def _handle_polish(self, sid: str | None, utt: Utterance, seg_id: str, draft) -> None:
+        opts = self._decode_options()
+        try:
+            res = engine.transcribe_utterance(utt.audio, opts, self._tracker, speech_ratio=utt.speech_ratio)
+        except Exception:
+            logger.exception("Whisper polish failed")
+            res = None
+        final = draft
+        if res is not None and res.text and res.text != draft.text and polish_is_plausible(res.text, draft.text):
+            final = res
+            seg = db.update_segment(seg_id, text=res.text, language=res.language, confidence=res.confidence)
+        else:
+            seg = db.get_segment(seg_id)
+        self._remember(final, opts)
+        if seg is None:
+            seg = {"id": seg_id, "session_id": sid, "text": final.text, "language": final.language,
+                   "start_time": round(utt.start_sample / SAMPLE_RATE, 2), "end_time": round(utt.end_sample / SAMPLE_RATE, 2)}
+        if self._journal is not None and final is res:
+            self._journal.append(seg)
+        bus.publish("segment_updated", session_id=sid, segment={**seg, "refining": False})
+
     def _handle_final(self, sid: str | None, utt: Utterance, seg_id: str | None = None) -> None:
         opts = self._decode_options()
         if self._asr_q.qsize() >= 2:
@@ -613,8 +683,7 @@ class Recorder:
         )
         if self._journal is not None:
             self._journal.append(seg)
-        self._previous[res.language] = (self._previous.get(res.language, "") + res.text)[-300:]
-        glossary.observe(res.text, opts.domains)
+        self._remember(res, opts)
         bus.publish("segment", session_id=sid, segment=seg)
 
     def _finish(self) -> None:

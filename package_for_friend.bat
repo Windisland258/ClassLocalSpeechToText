@@ -10,7 +10,7 @@ echo  ClassScribe: build + Japanese-environment test + copy to Desktop
 echo  This takes 10-25 minutes. Progress log: release\build_log.txt
 echo  Please do not close this window.
 echo ============================================================
-call build_release.bat --with-model small > release\build_log.txt 2>&1
+call build_release.bat > release\build_log.txt 2>&1
 if errorlevel 1 (
     echo BUILD FAILED >> release\build_log.txt
     echo [ERROR] Build failed. Opening the log...

@@ -190,13 +190,8 @@
   "seg.copy": "复制",
   "seg.note_ph": "写下批注，回车保存…",
   "unit.seconds": "{n} 秒",
-  "model.auto": "自动（按硬件选择）",
-  "model.desc.tiny": "最快，仅供测试",
-  "model.desc.base": "轻量，适合老旧笔记本",
-  "model.desc.small": "均衡，普通笔记本推荐",
-  "model.desc.medium": "较高精度，CPU 偏慢",
-  "model.desc.large-v3-turbo": "高精度且快，独显推荐",
-  "model.desc.large-v3": "最高精度，需要大显存",
+  "model.auto": "自动（按电脑性能选择）",
+  "model.desc.large-v3-turbo": "后台精校：更准，需要独显或高性能 CPU",
   "langmode.auto_cjk_en": "自动（中 / 日 / 英）",
   "langmode.ja": "日语为主（保留英文术语）",
   "langmode.zh": "中文为主（保留英文术语）",
@@ -237,5 +232,9 @@
   "glossary.domain.politics": "政治学 / 政治思想史",
   "glossary.domain.china_politics": "中国政治",
   "glossary.domain.law": "法学",
-  "glossary.topic_tip": "提示：笔记标题和课程标签会作为识别上下文（如“政治学史”“民法”），能明显减少同音词错误；整节课只讲日语时，把识别语言设为“日语为主”更准。"
+  "glossary.topic_tip": "提示：笔记标题和课程标签会作为识别上下文（如“政治学史”“民法”），能明显减少同音词错误；整节课只讲日语时，把识别语言设为“日语为主”更准。",
+  "tier.cpu_fast": "轻快模式（SenseVoice，适合普通/商务笔记本）",
+  "model.desc.sensevoice-small": "极速、轻量，所有电脑都能实时出字（推荐普通笔记本）",
+  "toast.polish_disabled": "这台电脑跑大模型精校跟不上语速，已自动切换为轻快模式（SenseVoice）",
+  "engine.refining": "精校中…"
 }

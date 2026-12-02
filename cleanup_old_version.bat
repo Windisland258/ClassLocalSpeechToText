@@ -7,10 +7,10 @@ echo ============================================================
 echo  Will DELETE (not needed by the current version):
 echo    data\app_window_profile   old app-window browser cache
 echo    build\  dist\             packaging temp folders
-echo    models\medium  models\tiny  unused speech models (about 1.6 GB)
+echo    models\medium, small, base, tiny, large-v3  speech models no longer used
 echo    __pycache__, data\recovery leftovers
 echo  KEEPS: notes (data\lectures.db), recordings (data\audio), settings,
-echo         data\backup, models\small, models\large-v3-turbo,
+echo         data\backup, models\large-v3-turbo,
 echo         models\sensevoice-small, release\ (the zip for your friend)
 echo ============================================================
 powershell -NoProfile -Command "try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/health -TimeoutSec 2) | Out-Null; exit 1 } catch { exit 0 }"
@@ -31,6 +31,9 @@ call :rm "build"
 call :rm "dist"
 call :rm "models\medium"
 call :rm "models\tiny"
+call :rm "models\small"
+call :rm "models\base"
+call :rm "models\large-v3"
 call :rm "__pycache__"
 call :rm "backend\__pycache__"
 if exist frontend\js\audio.js del /q frontend\js\audio.js

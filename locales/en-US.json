@@ -190,13 +190,8 @@
   "seg.copy": "Copy",
   "seg.note_ph": "Type a note, Enter to save…",
   "unit.seconds": "{n} s",
-  "model.auto": "Auto (match hardware)",
-  "model.desc.tiny": "fastest, for testing",
-  "model.desc.base": "light, for older laptops",
-  "model.desc.small": "balanced, recommended for laptops",
-  "model.desc.medium": "more accurate, slow on CPU",
-  "model.desc.large-v3-turbo": "accurate and fast, recommended with a GPU",
-  "model.desc.large-v3": "most accurate, needs a lot of VRAM",
+  "model.auto": "Auto (match this PC)",
+  "model.desc.large-v3-turbo": "background polishing: more accurate, needs a GPU or a powerful CPU",
   "langmode.auto_cjk_en": "Auto (Chinese / Japanese / English)",
   "langmode.ja": "Mostly Japanese (keeps English terms)",
   "langmode.zh": "Mostly Chinese (keeps English terms)",
@@ -237,5 +232,9 @@
   "glossary.domain.politics": "Political science & thought",
   "glossary.domain.china_politics": "Chinese politics",
   "glossary.domain.law": "Law",
-  "glossary.topic_tip": "Tip: the note title and course tag are used as context (e.g. “History of Political Thought”), which greatly reduces homophone mistakes. For Japanese-only lectures, set the speech language to “Mostly Japanese”."
+  "glossary.topic_tip": "Tip: the note title and course tag are used as context (e.g. “History of Political Thought”), which greatly reduces homophone mistakes. For Japanese-only lectures, set the speech language to “Mostly Japanese”.",
+  "tier.cpu_fast": "Fast mode (SenseVoice, for ordinary / business laptops)",
+  "model.desc.sensevoice-small": "fast and light, live text on any PC (recommended for ordinary laptops)",
+  "toast.polish_disabled": "This PC can't polish with the large model in real time, switched to fast mode (SenseVoice)",
+  "engine.refining": "Polishing…"
 }

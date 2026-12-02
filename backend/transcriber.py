@@ -68,7 +68,8 @@ CJK_SPACE_RE = re.compile(
 KANA_RE = re.compile(r"[぀-ゟ゠-ヿ]")
 HAN_RE = re.compile(r"[一-鿿]")
 LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
-REPEAT_RE = re.compile(r"(.{1,24}?)(?:[、，,\s]*\1){3,}")
+REPEAT_RE = re.compile(r"(.{1,24}?)(?:[、，,。．.!?！？\s]*\1){3,}")
+SENT_SPLIT_RE = re.compile(r"(?<=[。！？!?])")
 
 
 @dataclass
@@ -141,6 +142,10 @@ def clean_text(text: str, lang: str, simplify_zh: bool) -> str:
         text = zhconv.convert(text, "zh-cn")
     text = glossary.apply_rules(text)
     text = collapse_repeats(text)
+    # drop a sentence repeated back-to-back (「2014 シナレ。2014 シナレ。」)
+    parts = [x for x in SENT_SPLIT_RE.split(text) if x.strip()]
+    deduped = [x for i, x in enumerate(parts) if i == 0 or x.strip() != parts[i - 1].strip()]
+    text = (" " if lang == "en" else "").join(x.strip() for x in deduped)
     return text.strip()
 
 
@@ -157,6 +162,21 @@ def is_hallucination(text: str, no_speech_prob: float, duration: float, speech_r
     if len(t) >= 10 and len(set(t.replace(" ", ""))) <= 2:
         return True
     return False
+
+
+def _bigrams(s: str) -> set[str]:
+    s = _norm(s)
+    return {s[i:i + 2] for i in range(len(s) - 1)} if len(s) > 1 else set(s)
+
+
+def polish_is_plausible(polished: str, draft: str) -> bool:
+    """Whisper's polished sentence must still look like what SenseVoice heard. Whisper hallucinations
+    (「2014 アキュレミオープラ」, prompt echoes, loops) share almost nothing with the draft."""
+    d, p = _bigrams(draft), _bigrams(polished)
+    if len(d) < 3 or not p:
+        return True
+    overlap = len(d & p) / max(1, min(len(d), len(p)))
+    return overlap >= 0.2
 
 
 def _norm(s: str) -> str:
@@ -209,7 +229,8 @@ class TranscriptionEngine:
             "detail_key": self.detail_key,
             "detail_params": self.detail_params,
             "error": self.error,
-            "model": p.model if p else "",
+            "model": self.engine_label if p else "",
+            "polish": self.model is not None,
             "device": p.device if p else "",
             "compute_type": p.compute_type if p else "",
             "tier": p.tier if p else "",
@@ -257,7 +278,15 @@ class TranscriptionEngine:
             if plan.reason == "gpu_requested_but_unavailable":
                 bus.publish("toast", level="warn", key="toast.gpu_unavailable")
             try:
+                # SenseVoice first: it is the instant-text engine everywhere and the whole engine on weaker PCs
+                self._ensure_files(PREVIEW_MODEL_ID)
+                with self._sv_lock:
+                    self._load_preview_engine(plan)
                 new_model, plan = self._create_with_fallback(plan, hw, model)
+                if new_model is not None and plan.tier == "cpu_strong" and model == "auto":
+                    new_model, plan = self._benchmark_or_drop(new_model, plan, hw)
+                if new_model is None and self._sv is None:
+                    raise RuntimeError("sensevoice_unavailable (install sherpa-onnx)")
             except Exception as exc:
                 self.error = f"{type(exc).__name__}: {exc}"
                 self._set("error", "engine.error", error=self.error)
@@ -265,12 +294,33 @@ class TranscriptionEngine:
             with self._lock:
                 self.model = new_model
                 self.plan = plan
-            with self._sv_lock:
-                self._load_preview_engine(plan)
             self._ready.set()
-            self._set("ready", "engine.ready", model=plan.model, device=plan.device.upper(), compute=plan.compute_type)
-            self.ensure_draft_model_async()
+            self._set("ready", "engine.ready", model=self.engine_label, device=plan.device.upper(), compute=plan.compute_type)
             return self.info
+
+    @property
+    def has_whisper(self) -> bool:
+        return self.model is not None
+
+    @property
+    def engine_label(self) -> str:
+        if self.model is not None and self._sv is not None:
+            return f"SenseVoice + {self.plan.model}"
+        return self.plan.model if self.model is not None else "SenseVoice-Small"
+
+    def _benchmark_or_drop(self, model, plan: InferencePlan, hw: HardwareInfo):
+        """Make sure Whisper polishing keeps up with speech on this CPU (target: 6 s of audio in < 3 s)."""
+        rng = np.random.default_rng(1)
+        audio = (rng.standard_normal(SAMPLE_RATE * 6) * 0.02).astype(np.float32)
+        t0 = time.time()
+        segs, _ = model.transcribe(audio, language="ja", beam_size=plan.beam_size, without_timestamps=True, vad_filter=False, condition_on_previous_text=False)
+        list(segs)
+        took = time.time() - t0
+        logger.info("Whisper polish benchmark: %.2fs for 6s audio", took)
+        if took > 3.0 and self._sv is not None:
+            bus.publish("toast", level="info", key="toast.polish_disabled")
+            return None, InferencePlan("cpu", "int8", PREVIEW_MODEL_ID, plan.cpu_threads, "cpu_fast", 1)
+        return model, plan
 
     def _ensure_files(self, model_id: str) -> Path:
         if is_model_downloaded(model_id):
@@ -297,6 +347,11 @@ class TranscriptionEngine:
             attempts.append(cpu_fallback_plan(hw, model_override))
         last_exc: Exception | None = None
         for i, p in enumerate(attempts):
+            if p.model == PREVIEW_MODEL_ID:  # SenseVoice-only plan: nothing more to load
+                if i > 0:
+                    self.fallback_used = True
+                    bus.publish("toast", level="warn", key="toast.gpu_fallback", error=str(last_exc)[:160])
+                return None, p
             try:
                 path = self._ensure_files(p.model)
                 self._set("loading", "engine.loading", model=p.model, device=p.device.upper(), compute=p.compute_type)
@@ -383,7 +438,7 @@ class TranscriptionEngine:
     def has_quick_draft(self) -> bool:
         return self._sv is not None
 
-    def quick_draft(self, audio: np.ndarray, opts: DecodeOptions, tracker: LanguageTracker) -> Result | None:
+    def quick_draft(self, audio: np.ndarray, opts: DecodeOptions, tracker: LanguageTracker, speech_ratio: float | None = None) -> Result | None:
         """Instant draft with SenseVoice. Independent of the Whisper lock, so drafts keep flowing while
         Whisper is busy polishing the previous sentence."""
         if self._sv is None:
@@ -414,7 +469,9 @@ class TranscriptionEngine:
         text = clean_text(raw, lang, opts.simplify_zh)
         if not text or PUNCT_ONLY.match(text):
             return None
-        return Result(text, lang, 0.5)
+        if speech_ratio is not None and is_hallucination(text, 0.0, audio.size / SAMPLE_RATE, speech_ratio):
+            return None
+        return Result(text, lang, 0.6)
 
     # ------------------------------------------------------------------ helpers
     def count_tokens(self, text: str) -> int:
@@ -453,26 +510,25 @@ class TranscriptionEngine:
     ) -> Result | None:
         if not self._ready.wait(timeout=600):
             raise RuntimeError("engine_not_ready")
+        if self.model is None:
+            return self.quick_draft(audio, opts, tracker)
         t0 = time.time()
         try:
             return self._transcribe_locked(audio, opts, tracker, speech_ratio, fast)
         except RuntimeError as exc:
             msg = str(exc).lower()
             if self.plan and self.plan.device == "cuda" and any(k in msg for k in ("cuda", "cublas", "cudnn", "out of memory")):
-                logger.error("CUDA failure during decoding, falling back to CPU: %s", exc)
+                logger.error("CUDA failure during decoding, falling back to SenseVoice on the CPU: %s", exc)
                 self._runtime_cpu_fallback(str(exc))
-                return self._transcribe_locked(audio, opts, tracker, speech_ratio, fast)
+                return self.quick_draft(audio, opts, tracker)
             raise
         finally:
             self.last_latency = time.time() - t0
 
     def _runtime_cpu_fallback(self, err: str) -> None:
-        hw = self.hardware()
-        plan = cpu_fallback_plan(hw)
-        path = self._ensure_files(plan.model)
-        m = self._create_whisper(path, plan)
+        plan = cpu_fallback_plan(self.hardware())
         with self._lock:
-            self.model, self.plan = m, plan
+            self.model, self.plan = None, plan
         self.fallback_used = True
         bus.publish("toast", level="warn", key="toast.gpu_fallback", error=err[:160])
         self._set("ready", "engine.ready", model=plan.model, device="CPU", compute=plan.compute_type)
@@ -592,6 +648,8 @@ class TranscriptionEngine:
             raise RuntimeError("engine_not_ready")
         audio = self.load_audio_file(file_path)
         total = len(audio) / SAMPLE_RATE
+        if self.model is None:
+            return self._transcribe_file_fast(audio, total, opts, on_progress)
         lang = opts.language_mode if opts.language_mode in TARGET_LANGS else None
         seed_lang = lang or "ja"
         counts: dict[str, int] = {}
@@ -630,4 +688,31 @@ class TranscriptionEngine:
         return total, primary
 
 
+def _transcribe_file_fast_impl(self, audio, total, opts, on_progress):
+    """SenseVoice-only file transcription: Silero-VAD sentences, each decoded in ~0.1 s."""
+    from .recorder import Segmenter
+    from .vad import StreamingVAD
+
+    seg = Segmenter(0.6, 15.0, StreamingVAD())
+    tracker = LanguageTracker()
+    counts: dict[str, int] = {}
+    utts = []
+    for k in range(0, len(audio), SAMPLE_RATE):
+        utts += seg.feed(audio[k:k + SAMPLE_RATE])
+    last = seg.flush()
+    if last is not None:
+        utts.append(last)
+    for u in utts:
+        res = self.quick_draft(u.audio, opts, tracker)
+        start, end = u.start_sample / SAMPLE_RATE, u.end_sample / SAMPLE_RATE
+        if res is not None:
+            counts[res.language] = counts.get(res.language, 0) + 1
+            tracker.update(res.language, min(1.0, (end - start) / 4))
+        if on_progress:
+            on_progress(end, total, res, start, end)
+    primary = max(counts, key=counts.get) if counts else "auto"
+    return total, primary
+
+
+TranscriptionEngine._transcribe_file_fast = _transcribe_file_fast_impl
 engine = TranscriptionEngine()

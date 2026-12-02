@@ -381,16 +381,18 @@ class Overlay:
 
     def _handle(self, ev: dict[str, Any]) -> bool:
         typ = ev.get("type")
-        if typ in ("segment", "draft"):
+        if typ in ("segment", "draft", "segment_updated"):
             seg = ev.get("segment") or {}
             if ev.get("session_id") == self.rec_session and not seg.get("is_marker") and seg.get("text"):
-                draft = typ == "draft"
+                draft = typ == "draft" or bool(seg.get("refining"))
                 for item in self.lines:
                     if seg.get("id") and item[0] == seg.get("id"):  # Whisper's accurate text replaces the draft
                         if draft and not item[3]:
                             return False  # a late draft must never overwrite the final text
                         item[1], item[2], item[3] = seg.get("language", ""), seg["text"], draft
                         return True
+                if typ == "segment_updated":
+                    return False  # an edit of an older sentence that is no longer on the caption bar
                 self.lines.append([seg.get("id"), seg.get("language", ""), seg["text"], draft])
                 if draft:
                     self.partial = ("", "")

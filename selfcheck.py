@@ -307,35 +307,26 @@ def c_japanese():
 
 @check("speech recognition (real model)")
 def c_asr(wav: str | None):
-    import wave
-
-    import numpy as np
-
-    from backend.config import MODELS_DIR
-    from backend.downloader import is_model_downloaded
-    from backend.hardware import cpu_fallback_plan, detect, plan_inference
     from backend.transcriber import DecodeOptions, LanguageTracker, engine
 
-    model = next((m for m in ("small", "base", "tiny", "large-v3-turbo", "medium") if is_model_downloaded(m)), None)
-    if model is None:
-        return "WARN no model downloaded yet in " + str(MODELS_DIR)
     path = Path(wav) if wav else next(iter(sorted((APP_DIR / "data" / "audio").glob("*.wav"), key=lambda p: p.stat().st_size)), None)
     if path is None or not path.exists():
         return "WARN no audio file to test (pass --asr path\\to\\file.wav)"
     audio = engine.load_audio_file(path)
     audio = audio[16000 * 30: 16000 * 50] if len(audio) > 16000 * 60 else audio[: 16000 * 20]
-    hw = detect()
-    plan = plan_inference(hw, "auto", model)
-    engine.hw = hw
-    m, plan = engine._create_with_fallback(plan, hw, model)
-    engine.model, engine.plan = m, plan
-    engine._ready.set()
     t0 = time.time()
-    res = engine.transcribe_utterance(audio, DecodeOptions(domains=["classroom", "macro", "micro"]), LanguageTracker())
-    dt = time.time() - t0
-    rtf = dt / (len(audio) / 16000)
-    text = res.text if res else "(no speech)"
-    return f"{model} on {plan.device}/{plan.compute_type}{' (fallback)' if engine.fallback_used else ''}: {len(audio)/16000:.0f}s audio in {dt:.1f}s (RTF {rtf:.2f}) → [{res.language if res else '-'}] {text[:120]}"
+    engine.load("auto", "auto")
+    load_s = time.time() - t0
+    opts = DecodeOptions(language_mode="ja", domains=["classroom", "politics", "china_politics", "law"])
+    out = [f"engine {engine.engine_label} on {engine.plan.device} [{engine.plan.tier}] loaded in {load_s:.0f}s"]
+    t0 = time.time()
+    fast = engine.quick_draft(audio, opts, LanguageTracker())
+    out.append(f"instant: {time.time() - t0:.2f}s for {len(audio)/16000:.0f}s → {(fast.text if fast else '(none)')[:80]}")
+    if engine.has_whisper:
+        t0 = time.time()
+        res = engine.transcribe_utterance(audio, opts, LanguageTracker())
+        out.append(f"polished: {time.time() - t0:.2f}s → {(res.text if res else '(none)')[:80]}")
+    return " | ".join(out)
 
 
 def main(argv: list[str] | None = None) -> int:

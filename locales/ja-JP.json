@@ -190,13 +190,8 @@
   "seg.copy": "コピー",
   "seg.note_ph": "メモを入力して Enter で保存…",
   "unit.seconds": "{n} 秒",
-  "model.auto": "自動（ハードウェアに合わせて選択）",
-  "model.desc.tiny": "最速・テスト用",
-  "model.desc.base": "軽量・古いノート PC 向け",
-  "model.desc.small": "バランス型・一般的なノート PC におすすめ",
-  "model.desc.medium": "高精度・CPU ではやや遅い",
-  "model.desc.large-v3-turbo": "高精度かつ高速・GPU 搭載 PC におすすめ",
-  "model.desc.large-v3": "最高精度・大容量 VRAM が必要",
+  "model.auto": "自動（PC の性能に合わせて選択）",
+  "model.desc.large-v3-turbo": "バックグラウンドで仕上げ：より正確、GPU か高性能 CPU が必要",
   "langmode.auto_cjk_en": "自動（日本語・中国語・英語）",
   "langmode.ja": "日本語中心（英語の用語はそのまま）",
   "langmode.zh": "中国語中心（英語の用語はそのまま）",
@@ -237,5 +232,9 @@
   "glossary.domain.politics": "政治学・政治思想史",
   "glossary.domain.china_politics": "現代中国政治",
   "glossary.domain.law": "法学",
-  "glossary.topic_tip": "ヒント：ノートのタイトルと授業名タグは認識の手がかりになります（例：「政治学史」「民法」）。同音異義語の誤りが大きく減ります。日本語だけの授業では認識言語を「日本語中心」にするとさらに正確です。"
+  "glossary.topic_tip": "ヒント：ノートのタイトルと授業名タグは認識の手がかりになります（例：「政治学史」「民法」）。同音異義語の誤りが大きく減ります。日本語だけの授業では認識言語を「日本語中心」にするとさらに正確です。",
+  "tier.cpu_fast": "軽快モード（SenseVoice・一般的なノート PC 向け）",
+  "model.desc.sensevoice-small": "高速・軽量、どの PC でもリアルタイム表示（一般的なノート PC におすすめ）",
+  "toast.polish_disabled": "この PC では大きなモデルの仕上げが間に合わないため、軽快モード（SenseVoice）に切り替えました",
+  "engine.refining": "仕上げ中…"
 }

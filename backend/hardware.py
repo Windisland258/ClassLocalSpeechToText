@@ -213,41 +213,35 @@ def plan_inference(info: HardwareInfo, compute_mode: str = "auto", model: str = 
     else:
         reason = ""
 
+    fast = "sensevoice-small"
     if want_gpu:
         vram = info.vram_gb
         if vram >= 8 or (vram == 0 and compute_mode == "gpu"):
             plan = InferencePlan("cuda", "float16", "large-v3-turbo", 4, "gpu_high", 5)
-        elif vram >= 4 or vram == 0:
+        elif vram >= 3 or vram == 0:
             plan = InferencePlan("cuda", "int8_float16", "large-v3-turbo", 4, "gpu_mid", 4)
         else:
-            plan = InferencePlan("cuda", "int8_float16", "small", 4, "gpu_low", 4)
+            plan = InferencePlan("cpu", "int8", fast, _auto_threads(info, False, False), "cpu_fast", 1)
     else:
         power_saving = compute_mode == "cpu"
-        strong = info.ram_gb >= 12 and info.cpu_physical >= 6 and not power_saving
-        threads = _auto_threads(info, power_saving, strong)
+        threads = _auto_threads(info, power_saving, False)
         very_strong = info.ram_gb >= 16 and info.cpu_physical >= 10 and info.cpu_logical >= 16 and not power_saving
         if very_strong:
-            # e.g. Core i7/i9 H-series, Ryzen 7/9: large-v3-turbo int8 keeps up in real time and is far
-            # better than small at Japanese homophones (国王/国語, 政党/正当) and proper names.
+            # e.g. Core i7/i9 H-series, Ryzen 7/9: SenseVoice gives instant text, large-v3-turbo polishes it.
+            # The engine benchmarks this at start-up and drops to SenseVoice-only if it cannot keep up.
             plan = InferencePlan("cpu", "int8", "large-v3-turbo", min(8, info.cpu_physical), "cpu_strong", 2)
-        elif strong:
-            plan = InferencePlan("cpu", "int8", "small", threads, "cpu_balanced", 2)
-        elif info.ram_gb >= 6 and info.cpu_physical >= 4:
-            plan = InferencePlan("cpu", "int8", "small", threads, "cpu_lite", 1)
         else:
-            plan = InferencePlan("cpu", "int8", "base", threads, "cpu_lite", 1)
+            # Ordinary / business laptops: SenseVoice-Small alone — fast, light, no hallucination loops.
+            plan = InferencePlan("cpu", "int8", fast, threads, "cpu_fast", 1)
 
     if model and model != "auto":
         plan.model = model
-        if plan.device == "cpu" and model in ("medium", "large-v3") or (plan.device == "cpu" and model == "large-v3-turbo" and plan.tier != "cpu_strong"):
-            plan.beam_size = 1  # keep big models responsive on CPU
+        if model == fast:
+            plan.tier = "cpu_fast" if plan.device == "cpu" else plan.tier
     plan.reason = reason
     return plan
 
 
 def cpu_fallback_plan(info: HardwareInfo, model: str = "auto") -> InferencePlan:
-    plan = plan_inference(info, "cpu", "auto")
-    plan.tier = "cpu_fallback"
-    if model != "auto" and model in ("tiny", "base", "small"):
-        plan.model = model
-    return plan
+    """GPU failed (missing cuDNN, out of memory…): SenseVoice on the CPU always works."""
+    return InferencePlan("cpu", "int8", "sensevoice-small", _auto_threads(info, False, False), "cpu_fallback", 1)

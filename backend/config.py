@@ -65,19 +65,21 @@ SAMPLE_RATE = 16000
 APP_NAME = "ClassScribe"
 APP_VERSION = "0.67"
 
-# Whisper model catalog (CTranslate2 conversions on Hugging Face).
-# size_mb = download size, ram_gb = rough working memory needed with int8 on CPU.
-WHISPER_MODELS: list[dict] = [
-    {"id": "tiny", "size_mb": 75, "ram_gb": 1, "quality": 1, "speed": 5},
-    {"id": "base", "size_mb": 145, "ram_gb": 1, "quality": 2, "speed": 4},
-    {"id": "small", "size_mb": 484, "ram_gb": 2, "quality": 3, "speed": 3},
-    {"id": "medium", "size_mb": 1530, "ram_gb": 4, "quality": 4, "speed": 2},
-    {"id": "large-v3-turbo", "size_mb": 1620, "ram_gb": 4, "quality": 5, "speed": 3},
-    {"id": "large-v3", "size_mb": 3090, "ram_gb": 7, "quality": 5, "speed": 1},
+# Recognition models.
+# - sensevoice-small: SenseVoice-Small (sherpa-onnx, int8). Non-autoregressive, ~0.1 s per sentence on an
+#   ordinary business laptop, zh/ja/en/ko/yue, never "loops" or invents text on silence. Always used for
+#   instant text; it is the only engine on weaker PCs.
+# - large-v3-turbo: Whisper large-v3-turbo (faster-whisper). Used on GPUs and powerful CPUs to polish each
+#   sentence in the background (glossary hotwords, lecture context).
+MODELS: list[dict] = [
+    {"id": "sensevoice-small", "size_mb": 228, "kind": "fast"},
+    {"id": "large-v3-turbo", "size_mb": 1620, "kind": "accurate"},
 ]
-WHISPER_MODEL_IDS = [m["id"] for m in WHISPER_MODELS]
+MODEL_IDS = [m["id"] for m in MODELS]
+WHISPER_MODELS = MODELS  # backwards-compatible name used by the API
+WHISPER_MODEL_IDS = ["large-v3-turbo"]
 
-# Optional ultra-fast preview (draft subtitle) model for CPU machines.
+# Instant-text model (also the fallback engine).
 PREVIEW_MODEL_ID = "sensevoice-small"
 
 # Recognition language modes. Display names live in locales/*.json ("langmode.<id>").

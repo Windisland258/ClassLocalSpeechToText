@@ -6,7 +6,8 @@ set PYTHONUTF8=1
 rem -----------------------------------------------------------------------------
 rem  ClassScribe one-click release build (PyInstaller, onedir)
 rem    build_release.bat                     -> dist\ClassScribe + release\ClassScribe-win64.zip
-rem    build_release.bat --with-model small  -> also bundle models\small (no download for your friend)
+rem    (models\sensevoice-small is always bundled: works offline on any laptop)
+rem    build_release.bat --with-model large-v3-turbo -> also bundle the 1.6 GB polishing model (GPU / fast PCs)
 rem    build_release.bat --gpu               -> also bundle NVIDIA cuBLAS/cuDNN (large, GPU PCs only)
 rem -----------------------------------------------------------------------------
 set BUNDLE_MODEL=
@@ -50,16 +51,18 @@ if exist dist\ClassScribe rmdir /s /q dist\ClassScribe
 
 xcopy /y /q docs\*.txt dist\ClassScribe\ >nul
 copy /y README.md dist\ClassScribe\ >nul
+if exist "models\sensevoice-small\model.int8.onnx" (
+    echo Bundling core model sensevoice-small ...
+    xcopy /e /i /y "models\sensevoice-small" "dist\ClassScribe\models\sensevoice-small" >nul
+) else (
+    echo [WARN] models\sensevoice-small missing - start the app once so it downloads, then rebuild.
+)
 if defined BUNDLE_MODEL (
     if exist "models\%BUNDLE_MODEL%\model.bin" (
         echo Bundling model %BUNDLE_MODEL% ...
         xcopy /e /i /y "models\%BUNDLE_MODEL%" "dist\ClassScribe\models\%BUNDLE_MODEL%" >nul
     ) else (
         echo [WARN] models\%BUNDLE_MODEL% not found - start the app once to download it, then rebuild.
-    )
-    if exist "models\sensevoice-small\model.int8.onnx" (
-        echo Bundling instant-draft model sensevoice-small ...
-        xcopy /e /i /y "models\sensevoice-small" "dist\ClassScribe\models\sensevoice-small" >nul
     )
 )
 

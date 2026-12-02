@@ -18,10 +18,9 @@ ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，
 ### 主要功能
 - **像 Word 听写一样实时出字**：说话时文字每 0.25 秒刷新一次；一句话说完立刻显示草稿，后台大模型精校后原地替换为准确版本。
 - **两种音源**：教室麦克风（带自动增益，可选降噪），以及系统内录（直接录制 Zoom、Teams、网课视频等电脑正在播放的声音）。录音中也能切换。
-- **按硬件自动选择方案**：
-  - 有 NVIDIA 独显时：CUDA float16 加速，使用 large-v3-turbo 模型；
-  - 高性能 CPU：large-v3-turbo int8；
-  - 普通笔记本：small 或 base，控制线程数，减少风扇噪音。
+- **按硬件自动选择方案**（只保留两个模型）：
+  - 普通 / 商务笔记本：SenseVoice-Small，一句话约 0.1 秒识别完，轻量、不会在静音时"编造"内容；
+  - 有 NVIDIA 独显或高性能 CPU：SenseVoice 先出字，large-v3-turbo 在后台精校；启动时会自动测速，跟不上就只用 SenseVoice；
   - GPU 出错时会自动回退到 CPU。
 - **专业词库**：内置 9 个领域、517 组中日英对照术语，包括政治学、政治思想史、中国政治、法学、经济学（微观/宏观/计量）、金融、商科会计等。
   - 支持自定义词库和「错词 => 正确词」自动纠正。
@@ -36,7 +35,7 @@ ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，
 - **直接使用**：在 [Releases](../../releases) 下载 `ClassScribe-win64.zip`，解压后双击 `ClassScribe.exe`，无需安装 Python。
 - **从源码运行**：双击 `run.bat`。第一次运行会自动创建运行环境并安装依赖。
 - **自检**：`run.bat check`（加 `--audio` 测试录音，`--asr` 测试识别，`--ui` 显示悬浮窗）。
-- **打包**：`build_release.bat --with-model small`。
+- **打包**：`build_release.bat`（SenseVoice 会自动打包进去）。
 
 ### 隐私
 所有录音和识别都在本机完成，不会上传任何声音或文字。
@@ -51,10 +50,9 @@ ClassScribe は、パソコン上だけで動く講義のリアルタイム文�
 ### 主な機能
 - **Word の音声入力のようにすぐ文字が出る**：話している間は 0.25 秒ごとに文字を更新します。一文を話し終えるとすぐ下書きを表示し、裏で高精度モデルが仕上げた正確な文に置き換えます。
 - **2 つの音声入力**：教室のマイク（自動ゲイン、ノイズ低減は任意）と、PC の音声（Zoom・Teams・動画など、パソコンで再生中の音をそのまま録音）。録音中でも切り替えられます。
-- **ハードウェアに合わせて自動設定**：
-  - NVIDIA GPU 搭載 PC：CUDA float16 と large-v3-turbo；
-  - 高性能 CPU：large-v3-turbo int8；
-  - 一般的なノート PC：small または base を、ファンが回りすぎないスレッド数で使用。
+- **ハードウェアに合わせて自動設定**（モデルは 2 つだけ）：
+  - 一般的なノート PC・ビジネス PC：SenseVoice-Small。一文あたり約 0.1 秒で軽く、無音で文字を作り出すこともありません；
+  - NVIDIA GPU や高性能 CPU：SenseVoice ですぐ表示し、large-v3-turbo が裏で仕上げます。起動時に速度を測り、間に合わなければ SenseVoice だけを使います；
   - GPU でエラーが出たときは自動で CPU に切り替えます。
 - **専門用語集**：9 分野・517 組の日中英対訳用語を内蔵しています（政治学・政治思想史、現代中国政治、法学、ミクロ・マクロ経済学、計量経済学、ファイナンス、経営・会計など）。
   - マイ用語集を追加でき、「誤 => 正」と書けば自動で修正します。
@@ -84,11 +82,10 @@ ClassScribe is an offline, real-time lecture transcriber for classes that mix **
 ### Features
 - **Live text like Word dictation**: the words being spoken refresh every 0.25 s. Each finished sentence appears instantly as a draft, then is replaced in place by the accurate Whisper result.
 - **Two inputs**: a classroom microphone (auto gain, optional noise reduction) or PC audio via WASAPI loopback (Zoom, Teams, lecture videos). You can switch even while recording.
-- **Hardware-adaptive**:
-  - NVIDIA GPU: CUDA float16 with large-v3-turbo;
-  - powerful CPU: large-v3-turbo int8;
-  - ordinary laptop: small or base with a laptop-friendly thread count.
-  - If the GPU fails to initialise, ClassScribe falls back to the CPU automatically.
+- **Hardware-adaptive** (just two models):
+  - ordinary / business laptops: SenseVoice-Small, about 0.1 s per sentence, light, and it never invents text on silence;
+  - NVIDIA GPU or powerful CPU: SenseVoice shows the text instantly and large-v3-turbo polishes it in the background. Speed is benchmarked at start-up; if Whisper cannot keep up, only SenseVoice is used;
+  - if the GPU fails to initialise, ClassScribe falls back to the CPU automatically.
 - **Subject glossaries**: 517 trilingual terms in 9 domains (political science and political thought, Chinese politics, law, micro/macroeconomics, econometrics, finance, business and accounting).
   - Add your own glossary, including `wrong => right` correction rules.
   - The note title and course tag are used as context, which reduces homophone errors.
@@ -102,7 +99,7 @@ ClassScribe is an offline, real-time lecture transcriber for classes that mix **
 - **Ready to run**: download `ClassScribe-win64.zip` from [Releases](../../releases), unzip it and double-click `ClassScribe.exe`. No Python install is needed.
 - **From source** (Windows): double-click `run.bat`. The first run creates `.venv` and installs the dependencies.
 - **Self-check**: `run.bat check [--audio] [--asr] [--ui]`.
-- **Build a release**: `build_release.bat --with-model small` produces `release\ClassScribe-win64.zip`.
+- **Build a release**: `build_release.bat` produces `release\ClassScribe-win64.zip`.
 
 ### Privacy
 Everything runs locally. No audio or text ever leaves your computer.

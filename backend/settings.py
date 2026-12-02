@@ -8,7 +8,7 @@ import logging
 import threading
 from typing import Any, Callable
 
-from .config import LANGUAGE_MODES, SETTINGS_PATH, UI_LANGUAGES, WHISPER_MODEL_IDS
+from .config import LANGUAGE_MODES, MODEL_IDS, SETTINGS_PATH, UI_LANGUAGES
 
 logger = logging.getLogger("classscribe.settings")
 
@@ -53,7 +53,7 @@ _VALIDATORS: dict[str, Callable[[Any], Any]] = {
     "pause_sec": lambda v: max(0.3, min(2.0, float(v))),
     "max_sentence_sec": lambda v: max(6.0, min(28.0, float(v))),
     "compute_mode": lambda v: v if v in ("auto", "gpu", "cpu") else None,
-    "model": lambda v: v if v == "auto" or v in WHISPER_MODEL_IDS else None,
+    "model": lambda v: v if v == "auto" or v in MODEL_IDS else None,  # old ids (small, medium…) → auto
     "language_mode": lambda v: v if v in LANGUAGE_MODES else None,
     "simplify_zh": bool,
     "use_context": bool,
@@ -82,6 +82,9 @@ class Settings:
             # v0.67: new subject glossaries are switched on for people who never customised the list
             old_default = {"classroom", "micro", "macro", "econometrics", "finance", "business"}
             # faster sentence turnaround: move untouched old defaults (0.6 s / 15 s) to the new ones
+            if raw.get("model") not in (None, "auto", *MODEL_IDS):
+                raw["model"] = "auto"
+                self._data["model"] = "auto"
             if raw.get("pause_sec") == 0.6:
                 raw["pause_sec"] = DEFAULTS["pause_sec"]
             if raw.get("max_sentence_sec") == 15.0:

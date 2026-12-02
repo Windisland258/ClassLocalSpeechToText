@@ -194,8 +194,14 @@ def add_segment(
     return dict(row)
 
 
+def get_segment(segment_id: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM segments WHERE id = ?", (segment_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def update_segment(segment_id: str, **fields: Any) -> dict[str, Any] | None:
-    allowed = {"text", "language", "is_starred", "note"}
+    allowed = {"text", "language", "is_starred", "note", "confidence"}
     updates = {}
     for k, v in fields.items():
         if k in allowed and v is not None:
