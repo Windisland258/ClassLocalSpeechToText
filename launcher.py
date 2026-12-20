@@ -66,7 +66,34 @@ def _port_free(port: int) -> bool:
 def _existing_instance(port: int) -> bool:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:
-            return json.loads(r.read().decode("utf-8")).get("ok") is True
+            data = json.loads(r.read().decode("utf-8"))
+            return data.get("ok") is True and data.get("app", "ClassScribe") == "ClassScribe"
+    except Exception:
+        return False
+
+
+def _instance_file(data_dir: Path) -> Path:
+    return data_dir / "instance.json"
+
+
+def _running_instance_port(data_dir: Path, default_port: int) -> int | None:
+    """Port of a ClassScribe that is already running. The first instance may have had to move to another
+    port (8765 taken by some other program), so it records its port in data/instance.json."""
+    ports = []
+    try:
+        ports.append(int(json.loads(_instance_file(data_dir).read_text(encoding="utf-8"))["port"]))
+    except Exception:
+        pass
+    if default_port not in ports:
+        ports.append(default_port)
+    return next((p for p in ports if _existing_instance(p)), None)
+
+
+def _ask_instance_to_show(port: int) -> bool:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/app/open_main", data=b"", method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status == 200
     except Exception:
         return False
 
@@ -110,8 +137,21 @@ def _find_app_browser() -> str | None:
     return None
 
 
-def _focus_window_with_title(fragment: str, exclude: str = "CS-Overlay") -> bool:
-    """Bring an existing top-level window (the app window) to the front. Windows only."""
+APP_TITLE = "ClassScribe"  # <title> of frontend/index.html = title of the Edge/Chrome --app window
+
+
+def is_app_window(title: str, class_name: str, pid: int, want_pid: int | None) -> bool:
+    """The Edge/Chrome --app window showing ClassScribe — not an Explorer window of a folder named
+    「ClassScribe-win64」 (v0.68 focused that one), not a browser tab, not the caption overlay."""
+    if not class_name.startswith("Chrome_WidgetWin"):
+        return False
+    if want_pid is not None and pid == want_pid:
+        return True
+    return title.strip() == APP_TITLE
+
+
+def _focus_app_window(pid: int | None = None) -> bool:
+    """Bring the app window to the front. Windows only."""
     if sys.platform != "win32":
         return False
     try:
@@ -126,12 +166,15 @@ def _focus_window_with_title(fragment: str, exclude: str = "CS-Overlay") -> bool
             if not user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
                 return True
             n = user32.GetWindowTextLengthW(hwnd)
-            if n:
-                buf = ctypes.create_unicode_buffer(n + 1)
-                user32.GetWindowTextW(hwnd, buf, n + 1)
-                if fragment in buf.value and exclude not in buf.value:
-                    found.append(hwnd)
-                    return False
+            buf = ctypes.create_unicode_buffer(max(1, n) + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            cls = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, cls, 256)
+            wpid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
+            if n and is_app_window(buf.value, cls.value, int(wpid.value), pid):
+                found.append(hwnd)
+                return False
             return True
 
         user32.EnumWindows(_enum, 0)
@@ -161,7 +204,7 @@ class DesktopApp:
     # ---- main window
     def open_main(self) -> None:
         if self.main_proc is not None and self.main_proc.poll() is None:
-            if _focus_window_with_title("ClassScribe"):
+            if _focus_app_window(self.main_proc.pid):
                 return
         if self.browser:
             profile = self.data_dir / "app_window_profile"
@@ -200,7 +243,10 @@ class DesktopApp:
     def start_server(self) -> None:
         import uvicorn
 
+        from backend import security
         from backend.main import app, desktop_hooks
+
+        security.configure("127.0.0.1")  # desktop app: loopback only, Host/Origin checked
 
         desktop_hooks.update(overlay=self.overlay_hook, open_main=self.open_main, quit=self.quit)
         config = uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning", log_config=None)
@@ -249,6 +295,10 @@ class DesktopApp:
         if not _wait_for_server(self.url):
             logger.error("Backend did not start; see data/logs/classscribe.log")
             return
+        try:
+            _instance_file(self.data_dir).write_text(json.dumps({"port": self.port, "pid": os.getpid()}), encoding="utf-8")
+        except OSError:
+            pass
         self.open_main()
 
         try:
@@ -277,6 +327,13 @@ class DesktopApp:
     def shutdown(self) -> None:
         from backend.recorder import recorder
 
+        try:
+            f = _instance_file(self.data_dir)
+            if json.loads(f.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                f.unlink()
+        except Exception:
+            pass
+
         if recorder.state in ("recording", "paused"):
             recorder.stop(wait=True)
         if self.server is not None:
@@ -290,21 +347,31 @@ class DesktopApp:
                 pass
 
 
+def _lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 80))  # TEST-NET address: no packet is sent, only the route is looked up
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
 def run_web(host: str, port: int) -> None:
     import uvicorn
 
+    from backend import security
     from backend.main import app
 
+    code = security.configure(host)
     print("=" * 60)
     print("  ClassScribe — web / LAN mode")
-    print(f"  http://127.0.0.1:{port}")
-    if host == "0.0.0.0":
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("8.8.8.8", 80))
-                print(f"  LAN: http://{s.getsockname()[0]}:{port}")
-        except OSError:
-            pass
+    print(f"  This PC:  http://127.0.0.1:{port}")
+    if code:
+        ip = _lan_ip() if host == "0.0.0.0" else host
+        if ip:
+            print(f"  LAN:      http://{ip}:{port}/?key={code}")
+        print(f"  Access code for other devices: {security.pretty_code(code)}")
+        print("  (data/access_code.txt; set CLASSSCRIBE_ACCESS_CODE to choose your own)")
     print("  Audio is captured on THIS computer; browsers only view / control.")
     print("=" * 60)
     uvicorn.run(app, host=host, port=port, log_level="info")
@@ -314,7 +381,7 @@ def main() -> None:
     _ensure_ffmpeg_in_path()
     parser = argparse.ArgumentParser(description="ClassScribe launcher")
     parser.add_argument("--mode", choices=["desktop", "web"], default="desktop")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = reachable from the LAN (access code required)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--selfcheck", action="store_true", help="run diagnostics and open the report")
     args, extra = parser.parse_known_args()
@@ -332,17 +399,14 @@ def main() -> None:
         run_web(args.host, args.port)
         return
 
-    if _existing_instance(args.port):
-        # Already running: just bring up its window
-        app = DesktopApp(args.port, Path("."))
-        from backend.config import DATA_DIR
-
-        app.data_dir = DATA_DIR
-        if not _focus_window_with_title("ClassScribe"):
-            app.open_main()
-        return
-
     from backend.config import DATA_DIR
+
+    running = _running_instance_port(DATA_DIR, args.port)
+    if running is not None:
+        # Already running: let that instance show (or reopen) its own window
+        if not _ask_instance_to_show(running) and not _focus_app_window():
+            webbrowser.open(f"http://127.0.0.1:{running}")
+        return
 
     port = args.port if _port_free(args.port) else _find_free_port(args.port + 1)
     DesktopApp(port, DATA_DIR).run()

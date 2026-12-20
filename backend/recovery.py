@@ -179,11 +179,16 @@ def recover_on_startup() -> dict[str, Any] | None:
     sess = db.get_session(sid)
     if sess is not None and journal.exists():
         existing = {s["id"] for s in sess.get("segments", [])}
+        # a sentence is journaled twice (instant text, then Whisper's polished text): keep the last version
+        latest: dict[str, dict] = {}
         for line in journal.read_text(encoding="utf-8").splitlines():
             try:
                 seg = json.loads(line)
             except json.JSONDecodeError:
                 continue  # last line may be torn by the power cut
+            if seg.get("id"):
+                latest[seg["id"]] = seg
+        for seg in latest.values():
             if seg.get("id") in existing:
                 continue
             db.add_segment(

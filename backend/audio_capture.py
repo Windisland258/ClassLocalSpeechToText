@@ -167,6 +167,13 @@ class _PyAudioStream:
         )
         self.stream.start_stream()
 
+    def alive(self) -> bool:
+        """False once PortAudio stopped the stream (device unplugged, endpoint invalidated, driver reset)."""
+        try:
+            return self.stream is not None and bool(self.stream.is_active())
+        except Exception:
+            return False
+
     def stop(self) -> None:
         try:
             if self.stream is not None:
@@ -234,10 +241,14 @@ class _SoundcardStream:
         self.label = dev.name
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._error: list[BaseException] = []
+
+    def alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive() and not self._error
 
     def start(self, on_data: OnData) -> None:
         started = threading.Event()
-        error: list[BaseException] = []
+        error = self._error
 
         def _run() -> None:
             _com_init()
@@ -333,6 +344,12 @@ class _SounddeviceStream:
         )
         self.stream.start()
 
+    def alive(self) -> bool:
+        try:
+            return self.stream is not None and bool(self.stream.active)
+        except Exception:
+            return False
+
     def stop(self) -> None:
         try:
             if self.stream is not None:
@@ -382,6 +399,21 @@ def list_devices() -> dict:
     result["loopback_supported"] = bool(result["loopback"])
     result["backends"] = backend_status()
     return result
+
+
+def default_device_name(kind: str) -> str:
+    """Name of the current Windows default microphone / speakers, asked live from the OS (soundcard →
+    IMMDeviceEnumerator), so a change — headphones plugged in, Bluetooth connected — is noticed while
+    recording. "" when it cannot be determined (then the recorder simply does not follow changes)."""
+    try:
+        sc = next((b.sc for b in backends() if b.name == "soundcard"), None)
+        if sc is None:
+            return ""
+        _com_init()
+        dev = sc.default_microphone() if kind == "mic" else sc.default_speaker()
+        return str(getattr(dev, "name", "") or "")
+    except Exception:
+        return ""
 
 
 def open_capture(kind: str, device_id: str = ""):

@@ -23,9 +23,10 @@ from typing import Any
 
 import numpy as np
 
+from . import audio_store
 from . import database as db
 from . import power
-from .audio_capture import CaptureError, open_capture
+from .audio_capture import CaptureError, _com_init, default_device_name, open_capture
 from .config import AUDIO_DIR, SAMPLE_RATE
 from .dsp import Preprocessor, level_dbfs
 from .events import bus
@@ -43,6 +44,8 @@ FRAME_SEC = FRAME / SAMPLE_RATE  # 32 ms
 CHUNK_MAX_SEC = 10.0  # the segmenter's longest chunk; whole sentences are assembled from chunks
 CHUNK_PAUSE_SEC = 0.4  # a pause this long ends a chunk (the sentence may still continue)
 WHISPER_PAUSE_SEC, WHISPER_MAX_SEC = 0.8, 15.0  # fallback when SenseVoice is unavailable
+DEVICE_CHECK_SEC = 2.0  # how often the device watchdog looks at the capture stream
+MIC_STALL_SEC = 4.0  # a working WASAPI microphone delivers blocks even in silence; none for this long = lost
 
 
 @dataclass
@@ -187,7 +190,10 @@ class Recorder:
         self._pipeline_thread: threading.Thread | None = None
         self._asr_thread: threading.Thread | None = None
         self._draft_thread: threading.Thread | None = None
+        self._watch_thread: threading.Thread | None = None
         self._running = threading.Event()
+        self._default_at_open = ""  # OS default device name when the stream was opened ("" = not following)
+        self.reconnecting = False
         self._preview_req: tuple[np.ndarray, int] | None = None
         self._preview_lock = threading.Lock()
         self._pre: Preprocessor | None = None
@@ -219,6 +225,7 @@ class Recorder:
             "elapsed": round(self.elapsed_sec(), 2),
             "pending": self._asr_q.qsize(),
             "error": self.error,
+            "reconnecting": self.reconnecting,
         }
 
     def elapsed_sec(self) -> float:
@@ -234,7 +241,10 @@ class Recorder:
                 raise RuntimeError("already_recording")
             if self.state == "stopping":
                 raise RuntimeError("busy_stopping")
-            if not db.get_session(session_id):
+            if engine.file_job_running:
+                raise RuntimeError("file_job_running")
+            sess = db.get_session_meta(session_id)
+            if not sess:
                 raise RuntimeError("session_not_found")
             self.source = source or settings.get("source")
             self.device_id = device_id if device_id is not None else settings.get("mic_device" if self.source == "mic" else "loopback_device")
@@ -243,11 +253,19 @@ class Recorder:
 
             self.session_id = session_id
             self._tracker = LanguageTracker()
-            mode = db.get_session(session_id).get("language_mode") or settings.get("language_mode")
+            mode = sess.get("language_mode") or settings.get("language_mode")
             if mode in ("ja", "zh", "en"):
                 self._tracker.weights = {k: (0.8 if k == mode else 0.1) for k in self._tracker.weights}
             self._previous = {}
             wav_path = AUDIO_DIR / f"{session_id}.wav"
+            audio_store.cancel_and_wait(session_id)  # a compression of this note may still be running
+            if not wav_path.exists() and audio_store.compressed_path(session_id) is not None:
+                # continuing a note whose recording was compressed: unpack it so the timeline continues
+                bus.publish("toast", level="info", key="toast.restoring_audio")
+                if not audio_store.restore_wav(session_id):
+                    # never start a fresh WAV at 0:00 here: compressing it later would replace the old recording
+                    self.session_id = None
+                    raise RuntimeError("audio_restore_failed")
             self._wav = WavAppender(wav_path)
             self._base_samples = self._wav.samples
             self._last_utt_end = self._base_samples
@@ -271,9 +289,11 @@ class Recorder:
             self._pipeline_thread = threading.Thread(target=self._pipeline_loop, name="rec-pipeline", daemon=True)
             self._asr_thread = threading.Thread(target=self._asr_loop, name="rec-asr", daemon=True)
             self._draft_thread = threading.Thread(target=self._draft_loop, name="rec-draft", daemon=True)
+            self._watch_thread = threading.Thread(target=self._watch_loop, name="rec-devwatch", daemon=True)
             self._pipeline_thread.start()
             self._asr_thread.start()
             self._draft_thread.start()
+            self._watch_thread.start()
             power.keep_awake(True)
             power.set_high_priority(True)
             settings.update(source=self.source)
@@ -350,14 +370,18 @@ class Recorder:
         self._t_resume = time.monotonic()
         self._produced_since_resume = 0
         self._last_data_t = time.monotonic()
+        self._last_cb_t = time.monotonic()  # last block from the audio driver (capture thread)
 
-    def _open_capture(self) -> None:
+    def _open_capture(self, quiet: bool = False) -> None:
         try:
             cap = open_capture(self.source, self.device_id)
         except CaptureError as exc:
             self.error = str(exc)
-            bus.publish("toast", level="error", key="toast.capture_failed", error=str(exc)[:200])
+            if not quiet:
+                bus.publish("toast", level="error", key="toast.capture_failed", error=str(exc)[:200])
             raise
+        # follow the OS default device only when the user did not pick a specific one
+        self._default_at_open = default_device_name(self.source) if not self.device_id else ""
         self._capture_rate = int(cap.rate)
         self._pre = Preprocessor(
             cap.rate,
@@ -377,6 +401,59 @@ class Recorder:
         self._capture = cap
         self.device_label = getattr(cap, "label", "")
         self.backend = getattr(cap, "backend", "")
+        self.reconnecting = False
+
+    # ------------------------------------------------------------------ device watchdog
+    def _capture_problem(self, now: float) -> str:
+        """Why the current capture should be reopened ("" = healthy)."""
+        cap = self._capture
+        if cap is None:
+            return "no_stream"
+        alive = getattr(cap, "alive", None)
+        if callable(alive) and not alive():
+            return "stream_lost"
+        if self.source == "mic" and now - self._last_cb_t > MIC_STALL_SEC:
+            return "no_data"
+        if self._default_at_open:
+            cur = default_device_name(self.source)
+            if cur and cur != self._default_at_open:
+                return "default_changed"
+        return ""
+
+    def _check_capture(self) -> None:
+        with self._lock:
+            if self.state != "recording":
+                return
+            reason = self._capture_problem(time.monotonic())
+            if not reason:
+                return
+            if not self.reconnecting:
+                logger.warning("Capture problem (%s) on %s: reopening", reason, self.device_label or self.source)
+            self._close_capture()
+            self._flush_req.set()  # finish the sentence that was cut off
+            try:
+                self._open_capture(quiet=True)
+            except Exception as exc:
+                if not self.reconnecting:
+                    self.reconnecting = True
+                    bus.publish("toast", level="warn", key="toast.device_lost", error=str(exc)[:160])
+                    self._publish_state()
+                return
+            was_reconnecting, self.reconnecting = self.reconnecting, False
+            self.error = ""
+            key = "toast.device_switched" if reason == "default_changed" else "toast.device_reconnected"
+            bus.publish("toast", level="info" if reason == "default_changed" else "warn", key=key, device=self.device_label)
+            logger.info("Capture reopened on %s (%s, was_reconnecting=%s)", self.device_label, reason, was_reconnecting)
+            self._publish_state()
+
+    def _watch_loop(self) -> None:
+        _com_init()  # default_device_name() talks to the Windows audio service through COM
+        while self._running.is_set():
+            time.sleep(DEVICE_CHECK_SEC)
+            try:
+                self._check_capture()
+            except Exception:
+                logger.exception("device watchdog failed")
 
     def _close_capture(self) -> None:
         cap, self._capture = self._capture, None
@@ -387,6 +464,7 @@ class Recorder:
                 logger.exception("capture stop failed")
 
     def _on_audio(self, block: np.ndarray) -> None:
+        self._last_cb_t = time.monotonic()
         self._in_q.put((self._capture_rate, block))
 
     def _on_settings(self, changed: dict[str, Any], _all: dict[str, Any]) -> None:
@@ -506,7 +584,7 @@ class Recorder:
         sess_mode = settings.get("language_mode")
         topic = ""
         if self.session_id:
-            s = db.get_session(self.session_id)
+            s = db.get_session_meta(self.session_id)
             if s and s.get("language_mode"):
                 sess_mode = s["language_mode"]
             if s:
@@ -691,11 +769,14 @@ class Recorder:
 
     def _handle_polish(self, sid: str | None, utt: Utterance, seg_id: str, draft) -> None:
         opts = self._decode_options()
+        t0 = time.monotonic()
         try:
             res = engine.transcribe_utterance(utt.audio, opts, self._tracker, speech_ratio=utt.speech_ratio)
         except Exception:
             logger.exception("Whisper polish failed")
             res = None
+        else:
+            engine.note_polish(utt.audio.size / SAMPLE_RATE, time.monotonic() - t0)
         final = draft
         if res is not None and res.text and res.text != draft.text and polish_is_plausible(res.text, draft.text):
             final = res
@@ -751,6 +832,8 @@ class Recorder:
             self._asr_thread.join(timeout=170)
         if self._draft_thread:
             self._draft_thread.join(timeout=5)
+        if self._watch_thread:
+            self._watch_thread.join(timeout=DEVICE_CHECK_SEC + 1)
         with self._lock:
             duration = self.elapsed_sec()
             if self._wav is not None:
@@ -764,12 +847,15 @@ class Recorder:
             self._assembler = None
             self._pre = None
             self._base_samples = 0
+            self.reconnecting = False
             self.state = "idle"
             power.keep_awake(False)
             power.set_high_priority(False)
             self._publish_state()
             bus.publish("stopped", session_id=sid, duration=round(duration, 2), audio_file=f"{sid}.wav" if sid else "")
             logger.info("Recording stopped: session=%s duration=%.1fs", sid, duration)
+        if sid and settings.get("compress_audio"):
+            audio_store.compress_async(sid)  # WAV → Opus in the background (≈ 1/8 of the size)
 
 
 recorder = Recorder()

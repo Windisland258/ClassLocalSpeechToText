@@ -1,6 +1,6 @@
-# 课堂（网课）本地语音转文字
+# ClassScribe 课堂语记 — v0.69
 
-# ClassScribe 课堂语记 — v0.68
+课堂 / 网课本地语音转文字 · 講義のローカル文字起こし · Local lecture transcription
 
 **[简体中文](#简体中文) | [日本語](#日本語) | [English](#english)**
 
@@ -11,9 +11,7 @@ Live lecture transcription for **Chinese / Japanese / English** classes, running
 ## 简体中文
 
 ### 这是什么
-ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，专为中日英混合授课的大学课堂设计。老师在日语、中文、英语之间切换时自动识别语种；录音在后台独立运行，**切到 PPT、PDF、浏览器或最小化窗口都不会中断**。
-
-你还在为付费软件的语音转文字担心吗，这款软件可以本地将中日英三语语音转文字
+ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，专为中日英混合授课的大学课堂设计。老师在日语、中文、英语之间切换时自动识别语种；录音在后台独立运行，**切到 PPT、PDF、浏览器或最小化窗口都不会中断**。不用付费订阅，所有识别都在你自己的电脑上完成。
 
 ### 主要功能
 - **像 Word 听写一样实时出字**：老师说话时，这句话的文字随说随出、不断变长；老师把整句话说完才保存为一句，不会因为停顿和口头禅把一句话切成「と。」「えと、基本的に。」这样的碎片。
@@ -32,6 +30,9 @@ ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，
 - **桌面悬浮字幕**：始终置顶、半透明，可拖动、可缩放，边看课件边看字幕。
 - **三语界面**：简体中文 / 日本語 / English，一键切换，不用重启。
 - **防丢失**：每识别一句就立即保存；意外断电或关闭后，下次启动自动恢复。
+- **设备断开自动重连**：中途插拔耳机、蓝牙断开、USB 麦克风松动时自动重新连接；没有手动选设备时会跟随 Windows 默认设备切换，时间轴不中断。
+- **跨课程搜索**：左侧搜索框同时搜索标题和所有课堂的转写内容，点开直接定位到相关句子，期末复习很方便。
+- **录音自动压缩**：停止录音后转为 Opus（约为 WAV 的 1/8，90 分钟约 22 MB）；之后接着录同一节课会自动解压继续。设置 → 音频里还可以一键压缩以前的录音。
 - **导出**：纯文本 `.txt`、带时间轴的 Markdown `.md`、字幕 `.srt`、Word `.docx`。
 - **录音文件转写**：直接把 `.m4a`、`.mp3`、`.mp4` 等文件拖进窗口即可。
 
@@ -39,10 +40,14 @@ ClassScribe（课堂语记）是一款本地运行的课堂实时转写软件，
 - **直接使用**：在 [Releases](../../releases) 下载 `ClassScribe-win64.zip`，解压后双击 `ClassScribe.exe`，无需安装 Python。
 - **从源码运行**：双击 `run.bat`。第一次运行会自动创建运行环境并安装依赖。
 - **自检**：`run.bat check`（加 `--audio` 测试录音，`--asr` 测试识别，`--ui` 显示悬浮窗）。
-- **打包**：`build_release.bat`（SenseVoice 会自动打包进去）。
+- **测试**：`pip install -r requirements-dev.txt` 后运行 `python -m pytest`（设置 `CLASSSCRIBE_TEST_MODELS` 指向含 `sensevoice-small` 的文件夹，可连同真实模型的端到端测试一起跑）。
+- **识别准确率**：`python tools/eval_cer.py 录音.m4a 校对稿.txt` 计算字错误率（CER），改规则前后各跑一次对比。
+- **打包**：`build_release.bat`（SenseVoice 会自动打包进去）；推送 `v*` 标签时 GitHub Actions 会自动构建并上传到 Releases。
 
-### 隐私
-所有录音和识别都在本机完成，不会上传任何声音或文字。
+### 隐私与安全
+- 所有录音和识别都在本机完成，不会上传任何声音或文字。
+- 桌面版只监听 `127.0.0.1`，并校验请求来源：你浏览的其他网页无法读取转写内容或控制录音。
+- 局域网模式（`启动网页服务.bat` / Docker）中，其他设备需要输入**访问码**：启动时显示在窗口里，保存在 `data/access_code.txt`，也可以用环境变量 `CLASSSCRIBE_ACCESS_CODE` 自己设定。手机直接打开窗口里显示的 `http://电脑IP:8765/?key=…` 链接即可。
 
 ---
 
@@ -68,6 +73,9 @@ ClassScribe は、パソコン上だけで動く講義のリアルタイム文�
 - **字幕ウィンドウ**：常に最前面に表示される半透明の字幕バーです。ドラッグで移動、サイズ変更もできます。
 - **3 言語の画面**：日本語 / 简体中文 / English を再起動なしで切り替えられます。日本語版 Windows では最初から日本語で表示されます。
 - **停電しても安心**：一文ごとに保存しているので、次回起動時に自動で復元します。
+- **デバイスが切れても自動で再接続**：イヤホンの抜き差しや Bluetooth の切断があっても録音を続けます。デバイスを指定していない場合は Windows の既定デバイスに自動で追従します。
+- **すべてのノートを検索**：左の検索欄でタイトルと全講義の文字起こし内容を検索できます。
+- **録音の自動圧縮**：録音停止後に Opus（WAV の約 1/8）へ圧縮します。同じノートで録音を続けると自動で展開します。
 - **書き出し**：テキスト `.txt`、タイムスタンプ付き Markdown `.md`、字幕 `.srt`、Word `.docx`。
 - **録音ファイルの文字起こし**：`.m4a`、`.mp3`、`.mp4` などをウィンドウにドラッグするだけです。
 
@@ -77,8 +85,8 @@ ClassScribe は、パソコン上だけで動く講義のリアルタイム文�
 - **ソースから実行**：`run.bat` をダブルクリックします（初回は自動で環境を準備します）。
 - 詳しい使い方は `docs/使い方（日本語）.txt` をご覧ください。
 
-### プライバシー
-録音も文字起こしもすべてパソコン内で処理します。音声や文字を外部に送ることはありません。
+### プライバシーと安全
+録音も文字起こしもすべてパソコン内で処理します。音声や文字を外部に送ることはありません。デスクトップ版は `127.0.0.1` だけで待ち受け、ほかの Web ページからは読み取りも操作もできません。LAN モードでは、ほかの端末からの接続に**アクセスコード**が必要です（起動時に表示、`data/access_code.txt` に保存）。
 
 ---
 
@@ -104,6 +112,9 @@ ClassScribe is an offline, real-time lecture transcriber for classes that mix **
 - **Floating captions**: an always-on-top, translucent caption bar that you can move and resize.
 - **Trilingual UI**: 简体中文 / 日本語 / English, switchable instantly without a restart.
 - **Crash-safe**: every sentence is saved immediately and restored after a power cut.
+- **Device hot-plug**: if the microphone or headset disconnects, or the Windows default device changes, recording reconnects automatically and the timeline keeps running.
+- **Search all notes**: the sidebar search looks through titles and every transcript.
+- **Compact recordings**: after a recording stops it is compressed to Opus (≈ 1/8 of WAV); continuing the note unpacks it automatically.
 - **Export**: `.txt`, timestamped Markdown `.md`, `.srt` subtitles and Word `.docx`.
 - **File transcription**: drop a `.m4a`, `.mp3` or `.mp4` file onto the window.
 
@@ -111,10 +122,15 @@ ClassScribe is an offline, real-time lecture transcriber for classes that mix **
 - **Ready to run**: download `ClassScribe-win64.zip` from [Releases](../../releases), unzip it and double-click `ClassScribe.exe`. No Python install is needed.
 - **From source** (Windows): double-click `run.bat`. The first run creates `.venv` and installs the dependencies.
 - **Self-check**: `run.bat check [--audio] [--asr] [--ui]`.
-- **Build a release**: `build_release.bat` produces `release\ClassScribe-win64.zip`.
+- **Tests**: `pip install -r requirements-dev.txt`, then `python -m pytest` (set `CLASSSCRIBE_TEST_MODELS` to a folder containing `sensevoice-small` to include the real-model end-to-end tests).
+- **Accuracy**: `python tools/eval_cer.py lecture.m4a corrected.txt` prints the character error rate.
+- **Build a release**: `build_release.bat` produces `release\ClassScribe-win64.zip`; pushing a `v*` tag builds it on GitHub Actions and attaches it to the release.
 
-### Privacy
-Everything runs locally. No audio or text ever leaves your computer.
+### Privacy and security
+Everything runs locally. No audio or text ever leaves your computer. The desktop app listens on `127.0.0.1`
+only and checks Host/Origin, so other web pages cannot read the transcript or control the recorder. In LAN
+mode (`run.bat web`, Docker) other devices need an **access code** (shown at start-up, stored in
+`data/access_code.txt`, or set `CLASSSCRIBE_ACCESS_CODE`).
 
 ---
 
@@ -130,7 +146,15 @@ Everything runs locally. No audio or text ever leaves your computer.
 | `backend/overlay.py` | Always-on-top caption bar (Tkinter) |
 | `backend/i18n.py`, `locales/*.json` | zh-CN / ja-JP / en-US language packs |
 | `backend/recovery.py` | Crash-safe WAV writing and sentence journal |
+| `backend/audio_store.py` | Opus/FLAC compression of finished recordings, restore when a note is continued |
+| `backend/security.py` | Host / Origin checks and the LAN access code (HTTP + WebSocket) |
+| `tests/`, `tools/eval_cer.py` | pytest suite (incl. real-model end-to-end), accuracy measurement |
 | `launcher.py`, `selfcheck.py` | Desktop launcher, diagnostics |
 | `ClassScribe.spec`, `build_release.bat` | PyInstaller packaging |
 
 Your notes (`data/`) and the downloaded models (`models/`) are kept out of the repository by `.gitignore`.
+
+### License
+ClassScribe's source code: MIT (`LICENSE`). Bundled models and libraries keep their own licenses — notably
+SenseVoice-Small under the FunASR Model License v1.1 (attribution required) and zhconv under GPL-2.0+;
+see `THIRD_PARTY_NOTICES.md`.

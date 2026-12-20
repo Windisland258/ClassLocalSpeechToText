@@ -42,9 +42,12 @@ class AudioRing:
         n = x.size
         if n == 0:
             return
-        if n >= self.size:
-            self.buf[:] = x[-self.size:]
+        if n >= self.size:  # e.g. silence inserted after the PC woke from sleep
+            tail = x[-self.size:]
             self.end += n
+            i = self.end % self.size  # slot of the oldest sample still kept
+            self.buf[i:] = tail[: self.size - i]
+            self.buf[:i] = tail[self.size - i:]
             return
         i = self.end % self.size
         first = min(n, self.size - i)

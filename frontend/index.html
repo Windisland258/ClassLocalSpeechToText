@@ -228,6 +228,11 @@
           <div class="form-group checkbox-group">
             <label><input type="checkbox" id="chkAutoGain" /> <span data-i18n="settings.auto_gain">自动增益（远场老师讲课推荐）</span></label>
             <label><input type="checkbox" id="chkNoise" /> <span data-i18n="settings.noise">麦克风降噪（风扇 / 空调底噪）</span></label>
+            <label><input type="checkbox" id="chkCompress" /> <span data-i18n="settings.compress_audio">停止录音后自动压缩为 Opus（约为 WAV 的 1/8）</span></label>
+          </div>
+          <div class="storage-info hidden" id="storageInfo">
+            <span id="storageText"></span>
+            <button class="btn btn-ghost btn-sm" id="btnCompressAll" type="button"></button>
           </div>
           <div class="form-group">
             <label for="pauseRange"><span data-i18n="settings.pause">断句停顿</span>: <strong id="pauseRangeVal">1.0</strong></label>

@@ -1,15 +1,15 @@
-"""Hardware-adaptive faster-whisper engine with mixed zh/ja/en language handling.
+"""Hardware-adaptive recognition engine: SenseVoice-Small for instant text, Whisper large-v3-turbo to polish.
 
-Key ideas (vs. the previous SenseVoice-draft + forced-language refinement design):
-- One Whisper pass per VAD-cut utterance, so there is no backlog of drafts waiting to be "refined".
-- Language is chosen per utterance from Whisper's own language probabilities, restricted to zh/ja/en,
-  combined with a "sticky" prior from recent sentences (short utterances inherit the lecture language).
-  English terms inside Japanese/Chinese speech stay in Latin script because the decoder is primed with
-  mixed-script prompts and glossary hotwords instead of being forced into a wrong language.
-- Glossary hotwords + previous sentence as context; Silero-VAD-gated input, so silence never reaches the
-  decoder (main source of "ご視聴ありがとうございました" style hallucinations).
-- GPU (CUDA float16) when available, verified by a real warm-up decode; any CUDA/cuDNN/cuBLAS failure
-  falls back to CPU int8 automatically.
+- SenseVoice-Small (sherpa-onnx, int8) is always loaded. It produces the live text and the saved sentence
+  on every PC, and it is the only engine on ordinary laptops (fast, never loops on silence).
+- On NVIDIA GPUs and strong CPUs, faster-whisper large-v3-turbo re-decodes each finished sentence in the
+  background ("polish") with glossary hotwords and the previous sentences as context. On CPUs the real
+  polishing speed is measured while recording; if it cannot keep up, Whisper is unloaded (note_polish).
+- Language is chosen per sentence from the model's probabilities, restricted to zh/ja/en and combined with
+  a "sticky" prior from recent sentences (short utterances inherit the lecture language).
+- Silero-VAD-gated input, so silence never reaches the decoder (main source of 「ご視聴ありがとうございました」
+  style hallucinations); known hallucinations and prompt echoes are dropped.
+- GPU (CUDA float16) is verified by a real warm-up decode; any CUDA/cuDNN/cuBLAS failure falls back to the CPU.
 """
 
 from __future__ import annotations
@@ -131,8 +131,16 @@ def guess_language_from_text(text: str, fallback: str = "auto") -> str:
     return fallback
 
 
+_NUMERIC_UNIT = re.compile(r"[\d０-９.,，．]+")
+
+
 def collapse_repeats(text: str) -> str:
-    return REPEAT_RE.sub(lambda m: m.group(1) * 2 if len(m.group(1)) <= 2 else m.group(1), text)
+    def repl(m: re.Match) -> str:
+        unit = m.group(1)
+        if _NUMERIC_UNIT.fullmatch(unit):  # 10000 / 1,000,000 / 0.0001 are numbers, not decoder loops
+            return m.group(0)
+        return unit * 2 if len(unit) <= 2 else unit
+    return REPEAT_RE.sub(repl, text)
 
 
 def clean_text(text: str, lang: str, simplify_zh: bool, fillers: bool = True, domains: list[str] | None = None) -> str:
@@ -224,6 +232,25 @@ class TranscriptionEngine:
         self._sv_lock = threading.Lock()
         self._ready = threading.Event()
         self.last_latency = 0.0
+        self._model_auto = True
+        self._polish_stats: list[tuple[float, float]] = []  # (audio seconds, decode seconds) of recent polishes
+        self._jobs_lock = threading.Lock()
+        self._file_jobs = 0
+
+    # ------------------------------------------------------------------ file jobs
+    # A file transcription holds the Whisper lock for the whole file, so live recording must not start
+    # meanwhile (its polishing would stall until the file is done).
+    def begin_file_job(self) -> None:
+        with self._jobs_lock:
+            self._file_jobs += 1
+
+    def end_file_job(self) -> None:
+        with self._jobs_lock:
+            self._file_jobs = max(0, self._file_jobs - 1)
+
+    @property
+    def file_job_running(self) -> bool:
+        return self._file_jobs > 0
 
     # ------------------------------------------------------------------ status
     @property
@@ -288,8 +315,6 @@ class TranscriptionEngine:
                 with self._sv_lock:
                     self._load_preview_engine(plan)
                 new_model, plan = self._create_with_fallback(plan, hw, model)
-                if new_model is not None and plan.tier == "cpu_strong" and model == "auto":
-                    new_model, plan = self._benchmark_or_drop(new_model, plan, hw)
                 if new_model is None and self._sv is None:
                     raise RuntimeError("sensevoice_unavailable (install sherpa-onnx)")
             except Exception as exc:
@@ -299,6 +324,8 @@ class TranscriptionEngine:
             with self._lock:
                 self.model = new_model
                 self.plan = plan
+                self._model_auto = model == "auto"
+                self._polish_stats = []
             self._ready.set()
             self._set("ready", "engine.ready", model=self.engine_label, device=plan.device.upper(), compute=plan.compute_type)
             return self.info
@@ -313,19 +340,33 @@ class TranscriptionEngine:
             return f"SenseVoice + {self.plan.model}"
         return self.plan.model if self.model is not None else "SenseVoice-Small"
 
-    def _benchmark_or_drop(self, model, plan: InferencePlan, hw: HardwareInfo):
-        """Make sure Whisper polishing keeps up with speech on this CPU (target: 6 s of audio in < 3 s)."""
-        rng = np.random.default_rng(1)
-        audio = (rng.standard_normal(SAMPLE_RATE * 6) * 0.02).astype(np.float32)
-        t0 = time.time()
-        segs, _ = model.transcribe(audio, language="ja", beam_size=plan.beam_size, without_timestamps=True, vad_filter=False, condition_on_previous_text=False)
-        list(segs)
-        took = time.time() - t0
-        logger.info("Whisper polish benchmark: %.2fs for 6s audio", took)
-        if took > 3.0 and self._sv is not None:
-            bus.publish("toast", level="info", key="toast.polish_disabled")
-            return None, InferencePlan("cpu", "int8", PREVIEW_MODEL_ID, plan.cpu_threads, "cpu_fast", 1)
-        return model, plan
+    # Whisper polishing on a CPU must keep up with the lecturer. v0.68 measured this once at start-up by
+    # decoding random noise, which Whisper either ends at once or loops on, so the result said little.
+    # Now the real polishing speed on real sentences is measured while recording.
+    POLISH_WINDOW = 6  # sentences
+    POLISH_MAX_RATIO = 0.85  # decode time / sentence duration above this → cannot keep up
+
+    def note_polish(self, audio_sec: float, took: float) -> bool:
+        """Record one polishing pass. Returns True if Whisper was just switched off because it is too slow."""
+        p = self.plan
+        if p is None or p.device != "cpu" or not self._model_auto or self.model is None or self._sv is None or audio_sec <= 0:
+            return False
+        stats = self._polish_stats
+        stats.append((audio_sec, took))
+        del stats[:-self.POLISH_WINDOW]
+        if len(stats) < self.POLISH_WINDOW:
+            return False
+        ratio = sum(t for _, t in stats) / sum(a for a, _ in stats)
+        if ratio <= self.POLISH_MAX_RATIO:
+            return False
+        logger.warning("Whisper polishing too slow on this CPU (%.2f s per s of speech): SenseVoice only", ratio)
+        with self._lock:
+            self.model = None
+            self.plan = InferencePlan("cpu", "int8", PREVIEW_MODEL_ID, p.cpu_threads, "cpu_fast", 1, reason="polish_too_slow")
+            self._polish_stats = []
+        bus.publish("toast", level="info", key="toast.polish_disabled")
+        self._set("ready", "engine.ready", model=self.engine_label, device="CPU", compute="int8")
+        return True
 
     def _ensure_files(self, model_id: str) -> Path:
         if is_model_downloaded(model_id):
@@ -637,11 +678,12 @@ class TranscriptionEngine:
                 creationflags=0x08000000 if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
             )
             if proc.returncode == 0 and proc.stdout:
-                return np.frombuffer(proc.stdout, dtype=np.float32).copy()
-        # faster-whisper bundles PyAV, which decodes mp3/m4a/mp4/... without a system ffmpeg
-        from faster_whisper.audio import decode_audio
+                # read-only view, no second copy: a 90-min lecture is ~350 MB of float32 already
+                return np.frombuffer(proc.stdout, dtype=np.float32)
+        # no system ffmpeg (most PCs): PyAV, which faster-whisper already ships, decodes mp3/m4a/mp4/...
+        from .audio_store import decode_to_array
 
-        return decode_audio(path_str, sampling_rate=SAMPLE_RATE)
+        return decode_to_array(path_str, SAMPLE_RATE)
 
     def transcribe_file(
         self,
@@ -692,45 +734,43 @@ class TranscriptionEngine:
         primary = max(counts, key=counts.get) if counts else (info.language or "auto")
         return total, primary
 
+    def _transcribe_file_fast(self, audio, total, opts, on_progress):
+        """SenseVoice-only file transcription: Silero-VAD chunks assembled into whole sentences."""
+        from .recorder import CHUNK_MAX_SEC, CHUNK_PAUSE_SEC, Segmenter
+        from .sentences import ArraySource, Chunk, SentenceAssembler
+        from .vad import StreamingVAD
 
-def _transcribe_file_fast_impl(self, audio, total, opts, on_progress):
-    """SenseVoice-only file transcription: Silero-VAD chunks assembled into whole sentences."""
-    from .recorder import CHUNK_MAX_SEC, CHUNK_PAUSE_SEC, Segmenter
-    from .sentences import ArraySource, Chunk, SentenceAssembler
-    from .vad import StreamingVAD
+        seg = Segmenter(CHUNK_PAUSE_SEC, CHUNK_MAX_SEC, StreamingVAD())
+        tracker = LanguageTracker()
+        counts: dict[str, int] = {}
 
-    seg = Segmenter(CHUNK_PAUSE_SEC, CHUNK_MAX_SEC, StreamingVAD())
-    tracker = LanguageTracker()
-    counts: dict[str, int] = {}
+        def decode(x, speech_ratio):
+            res = self.quick_draft(x, opts, tracker, speech_ratio=speech_ratio)
+            return None if res is None else (res.text, res.language, res.confidence)
 
-    def decode(x, speech_ratio):
-        res = self.quick_draft(x, opts, tracker, speech_ratio=speech_ratio)
-        return None if res is None else (res.text, res.language, res.confidence)
+        asm = SentenceAssembler(decode, ArraySource(audio), language_hint=lambda: tracker.dominant()[0])
 
-    asm = SentenceAssembler(decode, ArraySource(audio), language_hint=lambda: tracker.dominant()[0])
+        def emit(sentences):
+            from .textclean import worth_saving
 
-    def emit(sentences):
-        from .textclean import worth_saving
+            for s in sentences:
+                if not worth_saving(s.text, s.language):
+                    continue
+                start, end = s.start_sample / SAMPLE_RATE, s.end_sample / SAMPLE_RATE
+                counts[s.language] = counts.get(s.language, 0) + 1
+                tracker.update(s.language, min(1.0, (end - start) / 4))
+                if on_progress:
+                    on_progress(end, total, Result(s.text, s.language, s.confidence), start, end)
 
-        for s in sentences:
-            if not worth_saving(s.text, s.language):
-                continue
-            start, end = s.start_sample / SAMPLE_RATE, s.end_sample / SAMPLE_RATE
-            counts[s.language] = counts.get(s.language, 0) + 1
-            tracker.update(s.language, min(1.0, (end - start) / 4))
-            if on_progress:
-                on_progress(end, total, Result(s.text, s.language, s.confidence), start, end)
-
-    for k in range(0, len(audio), SAMPLE_RATE):
-        for u in seg.feed(audio[k:k + SAMPLE_RATE]):
-            emit(asm.add(Chunk(u.audio, u.start_sample, u.end_sample, u.speech_ratio)))
-    last = seg.flush()
-    if last is not None:
-        emit(asm.add(Chunk(last.audio, last.start_sample, last.end_sample, last.speech_ratio)))
-    emit(asm.flush())
-    primary = max(counts, key=counts.get) if counts else "auto"
-    return total, primary
+        for k in range(0, len(audio), SAMPLE_RATE):
+            for u in seg.feed(audio[k:k + SAMPLE_RATE]):
+                emit(asm.add(Chunk(u.audio, u.start_sample, u.end_sample, u.speech_ratio)))
+        last = seg.flush()
+        if last is not None:
+            emit(asm.add(Chunk(last.audio, last.start_sample, last.end_sample, last.speech_ratio)))
+        emit(asm.flush())
+        primary = max(counts, key=counts.get) if counts else "auto"
+        return total, primary
 
 
-TranscriptionEngine._transcribe_file_fast = _transcribe_file_fast_impl
 engine = TranscriptionEngine()

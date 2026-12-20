@@ -6,7 +6,7 @@
   "sidebar.open": "Open notes list",
   "sidebar.new": "New lecture note",
   "sidebar.import": "Transcribe a recording / video",
-  "sidebar.search": "Search notes…",
+  "sidebar.search": "Search titles and transcripts…",
   "sidebar.no_match": "No matching notes",
   "sidebar.live": "REC",
   "sidebar.segments": "{n} sentences",
@@ -236,5 +236,18 @@
   "tier.cpu_fast": "Fast mode (SenseVoice, for ordinary / business laptops)",
   "model.desc.sensevoice-small": "fast and light, live text on any PC (recommended for ordinary laptops)",
   "toast.polish_disabled": "This PC can't polish with the large model in real time, switched to fast mode (SenseVoice)",
-  "engine.refining": "Polishing…"
+  "engine.refining": "Polishing…",
+  "error.file_job_running": "A file is being transcribed — recording can start when it is done",
+  "error.forbidden": "Request refused (untrusted origin or access code required)",
+  "toast.device_lost": "Audio device disconnected — reconnecting automatically… (the timeline keeps running)",
+  "toast.device_reconnected": "Audio device reconnected: {device}",
+  "toast.device_switched": "The default audio device changed — now recording from: {device}",
+  "toast.restoring_audio": "Unpacking this note's earlier recording so you can continue it…",
+  "toast.audio_compressed": "Recording compressed: {before_mb} MB → {after_mb} MB",
+  "toast.compress_all_started": "Compressing {n} earlier recordings in the background…",
+  "settings.compress_audio": "Compress to Opus after each recording (≈ 1/8 of WAV, enough for playback and re-transcription)",
+  "settings.storage": "Recordings: {wav_count} uncompressed ({wav_mb} MB) · {compressed_count} compressed ({compressed_mb} MB)",
+  "settings.compress_all": "Compress earlier recordings ({n})",
+  "sidebar.hits": "{n} matches",
+  "error.audio_restore_failed": "This note's earlier recording could not be unpacked. To avoid overwriting it, record into a new note"
 }

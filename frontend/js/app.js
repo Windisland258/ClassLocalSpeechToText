@@ -14,6 +14,7 @@ const state = {
   groupSec: parseInt(localStorage.getItem("cs_group_sec") || "30", 10),
   searchQuery: "",
   sessionSearch: "",
+  contentHits: {}, // session id → {hits, snippets} for the sidebar search (titles AND transcripts)
   recorder: { state: "idle", elapsed: 0 },
   recorderAt: 0,
   devices: { mic: [], loopback: [] },
@@ -256,10 +257,50 @@ async function refreshSessions() {
   renderSessionList();
 }
 
+function highlight(text, q) {
+  const src = String(text || "");
+  if (!q) return escapeHtml(src);
+  const i = src.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return escapeHtml(src.length > 60 ? src.slice(0, 60) + "…" : src);
+  const a = Math.max(0, i - 18);
+  const b = Math.min(src.length, i + q.length + 30);
+  return `${a > 0 ? "…" : ""}${escapeHtml(src.slice(a, i))}<mark>${escapeHtml(src.slice(i, i + q.length))}</mark>${escapeHtml(src.slice(i + q.length, b))}${b < src.length ? "…" : ""}`;
+}
+
+let searchTimer = null;
+let searchSeq = 0;
+
+function scheduleContentSearch() {
+  clearTimeout(searchTimer);
+  const q = state.sessionSearch.trim();
+  if (!q) {
+    state.contentHits = {};
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    const seq = ++searchSeq;
+    try {
+      const res = await api.search(q);
+      if (seq !== searchSeq || q !== state.sessionSearch.trim()) return; // a newer query is on its way
+      state.contentHits = Object.fromEntries(res.results.map((r) => [r.session_id, r]));
+      renderSessionList();
+    } catch (err) {
+      console.error(err);
+    }
+  }, 220);
+}
+
 function renderSessionList() {
   const container = el("sessionList");
-  const q = state.sessionSearch.trim().toLowerCase();
-  const list = state.sessions.filter((s) => !q || (s.title || "").toLowerCase().includes(q) || (s.course || "").toLowerCase().includes(q));
+  const rawQ = state.sessionSearch.trim();
+  const q = rawQ.toLowerCase();
+  const titleHit = (s) => (s.title || "").toLowerCase().includes(q) || (s.course || "").toLowerCase().includes(q);
+  const list = state.sessions.filter((s) => !q || titleHit(s) || state.contentHits[s.id]);
+  if (q) {
+    // title matches first, then the notes that mention it most; otherwise newest first (stable sort)
+    const score = (s) => (titleHit(s) ? 1e6 : 0) + (state.contentHits[s.id]?.hits || 0);
+    list.sort((a, b) => score(b) - score(a));
+  }
   if (!list.length) {
     container.innerHTML = `<div class="list-empty">${escapeHtml(t("sidebar.no_match"))}</div>`;
     return;
@@ -277,10 +318,20 @@ function renderSessionList() {
             <span>${escapeHtml(t("sidebar.segments", { n: s.segment_count || 0 }))}</span>
             ${s.starred_count > 0 ? `<span>⭐${s.starred_count}</span>` : ""}
           </div>
+          ${hitHtml(s.id, rawQ)}
           <button class="session-delete-btn" data-delete-session="${s.id}" title="${escapeHtml(t("sidebar.delete"))}">🗑</button>
         </div>`;
     })
     .join("");
+}
+
+function hitHtml(sessionId, q) {
+  const hit = q && state.contentHits[sessionId];
+  if (!hit) return "";
+  const snip = hit.snippets[0];
+  return `<div class="session-item-snippet"><span class="snippet-count">${escapeHtml(t("sidebar.hits", { n: hit.hits }))}</span>${
+    snip ? `<span class="snippet-time">${formatTime(snip.start_time)}</span>${highlight(snip.text, q)}` : ""
+  }</div>`;
 }
 
 async function createNewSession() {
@@ -605,12 +656,29 @@ function fillSelectOptions() {
   el("modelSelect").value = state.settings.model || "auto";
 }
 
+async function renderStorage(summary) {
+  const box = el("storageInfo");
+  if (!box) return;
+  try {
+    const s = summary && summary.wav_count !== undefined ? summary : await api.audioStorage();
+    el("storageText").textContent = t("settings.storage", s);
+    const btn = el("btnCompressAll");
+    btn.textContent = t("settings.compress_all", { n: s.compressible });
+    btn.disabled = !s.compressible || !s.encoder;
+    box.classList.remove("hidden");
+  } catch {
+    box.classList.add("hidden");
+  }
+}
+
 function renderSettingsForm() {
   const s = state.settings;
   el("gainRange").value = s.gain_db;
   el("gainVal").textContent = `${s.gain_db > 0 ? "+" : ""}${s.gain_db} dB`;
   el("chkAutoGain").checked = s.auto_gain;
   el("chkNoise").checked = s.noise_reduction;
+  el("chkCompress").checked = s.compress_audio !== false;
+  renderStorage();
   el("pauseRange").value = s.pause_sec;
   el("pauseRangeVal").textContent = t("unit.seconds", { n: Number(s.pause_sec).toFixed(1) });
   el("maxSentRange").value = s.max_sentence_sec;
@@ -752,6 +820,24 @@ function handleEvent(ev) {
     case "toast":
       showToast(t(ev.key, ev), ev.level);
       break;
+    case "audio_compressed":
+      if (state.currentSession?.id === ev.session_id) {
+        const player = el("sessionAudioPlayer");
+        const pos = player.currentTime || 0;
+        const playing = !player.paused;
+        state.currentSession.audio_file = ev.audio_file;
+        updateAudioPlayer();
+        player.addEventListener("loadedmetadata", () => {
+          player.currentTime = pos;
+          if (playing) player.play().catch(() => {});
+        }, { once: true });
+      }
+      showToast(t("toast.audio_compressed", ev));
+      renderStorage();
+      break;
+    case "audio_storage":
+      renderStorage(ev);
+      break;
     case "job":
       renderJob(ev.job);
       break;
@@ -782,7 +868,9 @@ function bindEvents() {
   });
   el("sessionSearchInput").addEventListener("input", (e) => {
     state.sessionSearch = e.target.value;
+    if (!state.sessionSearch.trim()) state.contentHits = {};
     renderSessionList();
+    scheduleContentSearch();
   });
   el("sessionList").addEventListener("click", async (e) => {
     const del = e.target.closest("[data-delete-session]");
@@ -804,7 +892,16 @@ function bindEvents() {
       return;
     }
     const item = e.target.closest(".session-item");
-    if (item) await selectSession(item.getAttribute("data-id"));
+    if (item) {
+      const id = item.getAttribute("data-id");
+      const q = state.sessionSearch.trim();
+      await selectSession(id);
+      if (q && state.contentHits[id]) {
+        el("transcriptSearchInput").value = q;
+        state.searchQuery = q;
+        renderTranscript();
+      }
+    }
   });
 
   let metaTimer = null;
@@ -1012,6 +1109,16 @@ function bindEvents() {
   el("gainRange").addEventListener("input", (e) => (el("gainVal").textContent = `${e.target.value > 0 ? "+" : ""}${e.target.value} dB`));
   el("gainRange").addEventListener("change", (e) => patchSettings({ gain_db: Number(e.target.value) }));
   el("chkAutoGain").addEventListener("change", (e) => patchSettings({ auto_gain: e.target.checked }));
+  el("chkCompress").addEventListener("change", (e) => patchSettings({ compress_audio: e.target.checked }));
+  el("btnCompressAll").addEventListener("click", async () => {
+    try {
+      const res = await api.compressAllAudio();
+      showToast(t("toast.compress_all_started", { n: res.queued }));
+      el("btnCompressAll").disabled = true;
+    } catch (err) {
+      showToast(errText(err), "error");
+    }
+  });
   el("chkNoise").addEventListener("change", (e) => {
     patchSettings({ noise_reduction: e.target.checked });
     if (isActive()) showToast(t("toast.applies_next_start"), "info");

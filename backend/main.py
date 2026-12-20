@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import audio_store
 from . import database as db
 from .audio_capture import CaptureError, list_devices
 from .config import APP_VERSION, AUDIO_DIR, FRONTEND_DIR, LANGUAGE_MODES, LOG_DIR, UI_LANGUAGES, WHISPER_MODELS
@@ -36,6 +37,7 @@ from .glossary import clean_topic, glossary
 from .i18n import current_language, load_pack, t
 from .recorder import recorder
 from .recovery import recover_on_startup
+from .security import GuardMiddleware
 from .settings import settings
 from .transcriber import DecodeOptions, engine
 
@@ -58,6 +60,10 @@ async def lifespan(_app: FastAPI):
             bus.publish("recovered", sticky=True, **summary)
     except Exception:
         logger.exception("Recovery check failed")
+    try:
+        audio_store.startup_sweep()  # finish compressions / deletions an earlier run could not complete
+    except Exception:
+        logger.exception("Audio sweep failed")
     if not os.environ.get("CLASSSCRIBE_NO_AUTOLOAD"):
         engine.reload_async(settings.get("compute_mode"), settings.get("model"))
     bus.publish("recorder", sticky=True, recorder=recorder.status())
@@ -67,6 +73,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="ClassScribe", version=APP_VERSION, lifespan=lifespan)
+app.add_middleware(GuardMiddleware)  # Host / Origin / LAN access-code checks for HTTP and WebSocket (security.py)
 
 def _broadcast_settings(changed: dict[str, Any], all_settings: dict[str, Any]) -> None:
     if "ui_lang" in changed:
@@ -79,6 +86,13 @@ settings.on_change(_broadcast_settings)
 # Hooks the desktop launcher installs (open overlay / bring main window / quit). Empty in web mode.
 desktop_hooks: dict[str, Any] = {}
 file_jobs: dict[str, dict[str, Any]] = {}
+FILE_JOB_KEEP_SEC = 3600  # finished jobs are forgotten after an hour
+
+
+def _prune_jobs() -> None:
+    now = time.time()
+    for jid in [j for j, job in file_jobs.items() if job["status"] != "processing" and now - job.get("finished_at", now) > FILE_JOB_KEEP_SEC]:
+        file_jobs.pop(jid, None)
 
 
 class SessionCreate(BaseModel):
@@ -139,7 +153,8 @@ def _err(key: str, status: int = 400, **params: Any) -> HTTPException:
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
-    return {"ok": True, "version": APP_VERSION, "engine": engine.info, "recorder": recorder.status(), "ffmpeg": shutil.which("ffmpeg") is not None}
+    # Open to everyone (liveness probe): no session ids or note content here. Details: /api/config.
+    return {"ok": True, "app": "ClassScribe", "version": APP_VERSION, "ffmpeg": shutil.which("ffmpeg") is not None}
 
 
 @app.get("/api/config")
@@ -222,6 +237,8 @@ def _recorder_call(fn, *args, **kwargs) -> dict[str, Any]:
         return fn(*args, **kwargs)
     except CaptureError as exc:
         raise _err("error.capture_failed", 500, error=str(exc)[:200])
+    except ValueError as exc:
+        raise _err(f"error.{exc}", 400)
     except RuntimeError as exc:
         raise _err(f"error.{exc}", 409)
     except Exception as exc:
@@ -270,6 +287,16 @@ async def api_overlay(show: bool = True) -> dict[str, Any]:
     if not hook:
         raise _err("error.desktop_only", 400)
     hook(show)
+    return {"ok": True}
+
+
+@app.post("/api/app/open_main")
+async def api_open_main() -> dict[str, Any]:
+    """A second launch of ClassScribe.exe asks the running instance to show its main window."""
+    hook = desktop_hooks.get("open_main")
+    if not hook:
+        raise _err("error.desktop_only", 400)
+    await asyncio.to_thread(hook)
     return {"ok": True}
 
 
@@ -356,7 +383,7 @@ async def api_delete_session(session_id: str) -> dict[str, Any]:
 
 @app.post("/api/sessions/{session_id}/segments")
 async def api_add_segment(session_id: str, req: SegmentCreate) -> dict[str, Any]:
-    if not db.get_session(session_id):
+    if not db.get_session_meta(session_id):
         raise _err("error.session_not_found", 404)
     seg = db.add_segment(
         session_id=session_id,
@@ -393,7 +420,27 @@ async def api_get_audio(filename: str) -> FileResponse:
     path = AUDIO_DIR / Path(filename).name
     if not path.exists():
         raise _err("error.audio_not_found", 404)
-    return FileResponse(path)
+    return FileResponse(path, media_type=audio_store.media_type(path))
+
+
+@app.get("/api/audio/storage")
+async def api_audio_storage() -> dict[str, Any]:
+    return await asyncio.to_thread(audio_store.storage_summary)
+
+
+@app.post("/api/audio/compress_all")
+async def api_audio_compress_all() -> dict[str, Any]:
+    """Compress the recordings of earlier notes (Settings → Audio). Runs in the background."""
+    return {"queued": audio_store.compress_all_async()}
+
+
+@app.get("/api/search")
+async def api_search(q: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    """Full-text search across all notes (sentence text and notes)."""
+    q = q.strip()
+    if not q:
+        return {"q": q, "results": []}
+    return {"q": q, "results": await asyncio.to_thread(db.search_segments, q, limit)}
 
 
 # ------------------------------------------------------------------ export
@@ -444,14 +491,26 @@ async def api_upload_file(
         raise _err("error.bad_request")
     if recorder.state in ("recording", "paused"):
         raise _err("error.stop_recording_first", 409)
-    stem = Path(file.filename).stem
-    sess = db.create_session(title=title or stem, language_mode=language_mode, model_name=engine.info.get("model") or "")
-    sid = sess["id"]
-    suffix = Path(file.filename).suffix.lower() or ".audio"
-    raw_path = AUDIO_DIR / f"{sid}_source{suffix}"
-    with raw_path.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
-    db.update_session(sid, audio_file=raw_path.name)
+    if language_mode not in LANGUAGE_MODES:
+        raise _err("error.bad_request")
+    _prune_jobs()
+    engine.begin_file_job()  # from now on live recording is refused until this file is done (Recorder.start)
+    try:
+        stem = Path(file.filename).stem
+        sess = db.create_session(title=title or stem, language_mode=language_mode, model_name=engine.info.get("model") or "")
+        sid = sess["id"]
+        suffix = "".join(ch for ch in Path(file.filename).suffix.lower() if ch.isascii() and (ch.isalnum() or ch == "."))[:10] or ".audio"
+        raw_path = AUDIO_DIR / f"{sid}_source{suffix}"
+
+        def _save() -> None:
+            with raw_path.open("wb") as f:
+                shutil.copyfileobj(file.file, f, 1024 * 1024)
+
+        await asyncio.to_thread(_save)  # big lecture videos must not block the event loop
+        db.update_session(sid, audio_file=raw_path.name)
+    except BaseException:
+        engine.end_file_job()
+        raise
 
     job_id = uuid.uuid4().hex[:12]
     job = {"job_id": job_id, "session_id": sid, "status": "processing", "progress": 0.0, "segments": 0, "key": "job.preparing", "params": {}}
@@ -491,6 +550,9 @@ async def api_upload_file(
         except Exception as exc:
             logger.exception("File transcription job %s failed", job_id)
             job.update(status="error", key="job.failed", params={"error": str(exc)[:200]})
+        finally:
+            engine.end_file_job()
+        job["finished_at"] = time.time()
         _pub()
 
     threading.Thread(target=_run, name=f"file-job-{job_id}", daemon=True).start()
