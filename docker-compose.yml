@@ -6,6 +6,9 @@ services:
       - "8765:8765"
     environment:
       - CLASSSCRIBE_HOME=/app
+      # other devices need an access code (printed in `docker compose logs`, kept in data/access_code.txt);
+      # uncomment to choose your own:
+      # - CLASSSCRIBE_ACCESS_CODE=change-me
     volumes:
       - ./data:/app/data
       - ./models:/app/models

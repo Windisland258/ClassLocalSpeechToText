@@ -104,6 +104,14 @@ def list_sessions() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def get_session_meta(session_id: str) -> dict[str, Any] | None:
+    """The session row without its sentences. The recorder asks for this several times a second;
+    get_session() would read every sentence of a 90-minute lecture each time."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def get_session(session_id: str) -> dict[str, Any] | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -136,20 +144,58 @@ def new_segment_id() -> str:
 
 
 def delete_session(session_id: str) -> bool:
-    sess = get_session(session_id)
+    sess = get_session_meta(session_id)
     if not sess:
         return False
-    audio_file = sess.get("audio_file")
-    if audio_file:
-        audio_path = Path(AUDIO_DIR) / audio_file
-        if audio_path.exists():
-            try:
-                audio_path.unlink()
-            except OSError:
-                pass
     with get_conn() as conn:
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+    # every audio file of this note: recording (.wav / compressed), uploaded source, leftovers
+    names = {sess.get("audio_file") or ""}
+    names |= {p.name for p in Path(AUDIO_DIR).glob(f"{session_id}.*")}
+    names |= {p.name for p in Path(AUDIO_DIR).glob(f"{session_id}_source*")}
+    for name in filter(None, names):
+        try:
+            (Path(AUDIO_DIR) / Path(name).name).unlink(missing_ok=True)
+        except OSError:
+            pass
     return True
+
+
+def _like_escape(q: str) -> str:
+    return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def search_segments(query: str, limit: int = 50, per_session: int = 3) -> list[dict[str, Any]]:
+    """Notes whose sentences or notes contain ``query`` (case-insensitive for Latin letters), best first.
+    LIKE scans ~100k sentences in a few ms, enough for years of lectures, and works for 1-character CJK
+    queries that an FTS trigram index cannot match."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    pattern = f"%{_like_escape(q)}%"
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT seg.session_id, seg.id, seg.start_time, seg.text, seg.note
+            FROM segments seg
+            WHERE seg.is_marker = 0 AND (seg.text LIKE ? ESCAPE '\\' OR seg.note LIKE ? ESCAPE '\\')
+            ORDER BY seg.session_id, seg.start_time
+            """,
+            (pattern, pattern),
+        ).fetchall()
+        sessions = {r["id"]: dict(r) for r in conn.execute("SELECT id, title, course, updated_at FROM sessions").fetchall()}
+    grouped: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sess = sessions.get(r["session_id"])
+        if sess is None:
+            continue
+        g = grouped.setdefault(r["session_id"], {"session_id": r["session_id"], "title": sess["title"], "course": sess["course"],
+                                                  "updated_at": sess["updated_at"], "hits": 0, "snippets": []})
+        g["hits"] += 1
+        if len(g["snippets"]) < per_session:
+            g["snippets"].append({"segment_id": r["id"], "start_time": r["start_time"], "text": r["text"] if q.lower() in (r["text"] or "").lower() else r["note"]})
+    out = sorted(grouped.values(), key=lambda g: (-g["hits"], -g["updated_at"]))
+    return out[:limit]
 
 
 def add_segment(

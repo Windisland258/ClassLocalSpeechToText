@@ -6,7 +6,7 @@
   "sidebar.open": "打开笔记列表",
   "sidebar.new": "新建课堂笔记",
   "sidebar.import": "导入录音 / 视频转写",
-  "sidebar.search": "搜索历史课堂笔记…",
+  "sidebar.search": "搜索笔记标题或内容…",
   "sidebar.no_match": "没有匹配的课堂笔记",
   "sidebar.live": "录音中",
   "sidebar.segments": "{n} 句",
@@ -236,5 +236,18 @@
   "tier.cpu_fast": "轻快模式（SenseVoice，适合普通/商务笔记本）",
   "model.desc.sensevoice-small": "极速、轻量，所有电脑都能实时出字（推荐普通笔记本）",
   "toast.polish_disabled": "这台电脑跑大模型精校跟不上语速，已自动切换为轻快模式（SenseVoice）",
-  "engine.refining": "精校中…"
+  "engine.refining": "精校中…",
+  "error.file_job_running": "正在转写录音文件，完成后才能开始录音",
+  "error.forbidden": "请求被拒绝（来源不受信任或需要访问码）",
+  "toast.device_lost": "音频设备断开了，正在自动重连…（录音时间轴保持不变）",
+  "toast.device_reconnected": "已重新连接音频设备：{device}",
+  "toast.device_switched": "系统默认音频设备已改变，已自动切换到：{device}",
+  "toast.restoring_audio": "正在解压这节课之前的录音，以便接着录…",
+  "toast.audio_compressed": "录音已压缩：{before_mb} MB → {after_mb} MB",
+  "toast.compress_all_started": "正在后台压缩 {n} 个旧录音…",
+  "settings.compress_audio": "停止录音后自动压缩为 Opus（约为 WAV 的 1/8，音质足够回放和重新识别）",
+  "settings.storage": "录音占用：未压缩 {wav_count} 个 {wav_mb} MB · 已压缩 {compressed_count} 个 {compressed_mb} MB",
+  "settings.compress_all": "压缩已有录音（{n} 个）",
+  "sidebar.hits": "{n} 处匹配",
+  "error.audio_restore_failed": "无法解压这节课之前的录音，为避免覆盖它，请新建一个课堂笔记再录音"
 }

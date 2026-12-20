@@ -6,7 +6,7 @@
   "sidebar.open": "ノート一覧を開く",
   "sidebar.new": "新しいノート",
   "sidebar.import": "録音・動画ファイルを文字起こし",
-  "sidebar.search": "ノートを検索…",
+  "sidebar.search": "ノートのタイトル・内容を検索…",
   "sidebar.no_match": "該当するノートはありません",
   "sidebar.live": "録音中",
   "sidebar.segments": "{n} 文",
@@ -236,5 +236,18 @@
   "tier.cpu_fast": "軽快モード（SenseVoice・一般的なノート PC 向け）",
   "model.desc.sensevoice-small": "高速・軽量、どの PC でもリアルタイム表示（一般的なノート PC におすすめ）",
   "toast.polish_disabled": "この PC では大きなモデルの仕上げが間に合わないため、軽快モード（SenseVoice）に切り替えました",
-  "engine.refining": "仕上げ中…"
+  "engine.refining": "仕上げ中…",
+  "error.file_job_running": "録音ファイルの文字起こし中です。終わってから録音を始めてください",
+  "error.forbidden": "リクエストが拒否されました（信頼できない送信元、またはアクセスコードが必要です）",
+  "toast.device_lost": "オーディオデバイスが切断されました。自動で再接続しています…（録音の時間は途切れません）",
+  "toast.device_reconnected": "オーディオデバイスに再接続しました：{device}",
+  "toast.device_switched": "既定のオーディオデバイスが変わったため、自動で切り替えました：{device}",
+  "toast.restoring_audio": "続けて録音するため、このノートの録音を展開しています…",
+  "toast.audio_compressed": "録音を圧縮しました：{before_mb} MB → {after_mb} MB",
+  "toast.compress_all_started": "以前の録音 {n} 件をバックグラウンドで圧縮しています…",
+  "settings.compress_audio": "録音停止後に Opus へ自動圧縮（WAV の約 1/8。再生・再認識に十分な音質）",
+  "settings.storage": "録音の容量：未圧縮 {wav_count} 件 {wav_mb} MB・圧縮済み {compressed_count} 件 {compressed_mb} MB",
+  "settings.compress_all": "既存の録音を圧縮（{n} 件）",
+  "sidebar.hits": "{n} 件ヒット",
+  "error.audio_restore_failed": "このノートの以前の録音を展開できませんでした。上書きを防ぐため、新しいノートで録音してください"
 }

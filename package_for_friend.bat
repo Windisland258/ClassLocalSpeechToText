@@ -18,7 +18,9 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [ok] build finished, testing the package in a Japanese-named folder...
-set "TESTWAV=%~dp0data\audio\f66a886a7d2d.wav"
+rem newest of your own recordings (if any) is used for the real speech-recognition test
+set "TESTWAV="
+for /f "delims=" %%f in ('dir /b /a-d /o-d "data\audio\*.wav" "data\audio\*.opus" 2^>nul') do if not defined TESTWAV set "TESTWAV=%~dp0data\audio\%%f"
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\ja_path_test.ps1 -Wav "%TESTWAV%" >> release\build_log.txt 2>&1
 powershell -NoProfile -Command "$d=[Environment]::GetFolderPath('Desktop'); Copy-Item 'release\ClassScribe-win64.zip' (Join-Path $d 'ClassScribe-win64.zip') -Force; Write-Output ('COPIED TO ' + (Join-Path $d 'ClassScribe-win64.zip'))" >> release\build_log.txt 2>&1
 echo ALL DONE >> release\build_log.txt

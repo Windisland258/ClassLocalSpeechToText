@@ -25,6 +25,7 @@ DEFAULTS: dict[str, Any] = {
     "noise_reduction": False,  # mic only; off by default (Whisper copes well with steady noise)
     "pause_sec": 1.0,  # how long the lecturer must pause before a sentence counts as finished
     "max_sentence_sec": 20.0,
+    "compress_audio": True,  # after a recording stops: WAV → Opus 32 kbit/s (≈ 1/8 of the size)
     # Recognition
     "compute_mode": "auto",  # auto | gpu | cpu
     "model": "auto",  # auto | <whisper model id>
@@ -52,6 +53,7 @@ _VALIDATORS: dict[str, Callable[[Any], Any]] = {
     "noise_reduction": bool,
     "pause_sec": lambda v: max(0.5, min(3.0, float(v))),
     "max_sentence_sec": lambda v: max(10.0, min(30.0, float(v))),
+    "compress_audio": bool,
     "compute_mode": lambda v: v if v in ("auto", "gpu", "cpu") else None,
     "model": lambda v: v if v == "auto" or v in MODEL_IDS else None,  # old ids (small, medium…) → auto
     "language_mode": lambda v: v if v in LANGUAGE_MODES else None,

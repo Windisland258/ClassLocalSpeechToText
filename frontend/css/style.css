@@ -188,6 +188,50 @@ html, body {
   color: var(--text-muted);
 }
 
+.session-item-snippet {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.session-item-snippet mark {
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: 600;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.snippet-count {
+  color: var(--primary);
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+.snippet-time {
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+  opacity: 0.8;
+}
+
+.storage-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: -6px 0 8px;
+}
+
+
 .session-course-tag {
   background: var(--surface-alt);
   border: 1px solid var(--border);

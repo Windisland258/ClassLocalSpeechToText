@@ -12,9 +12,9 @@ hidden = ["backend.overlay", "selfcheck", "tkinter", "tkinter.messagebox"]
 
 for pkg in ("faster_whisper", "docx", "zhconv", "soundcard"):
     datas += collect_data_files(pkg)  # Silero VAD onnx, Word template, zh dict, WASAPI cffi headers
-for pkg in ("ctranslate2", "onnxruntime"):
-    binaries += collect_dynamic_libs(pkg)
-hidden += collect_submodules("uvicorn") + collect_submodules("websockets") + ["httptools", "python_multipart"]
+for pkg in ("ctranslate2", "onnxruntime", "av"):
+    binaries += collect_dynamic_libs(pkg)  # av: FFmpeg DLLs for decoding uploads and Opus-compressing recordings
+hidden += collect_submodules("uvicorn") + collect_submodules("websockets") + collect_submodules("av") + ["httptools", "python_multipart"]
 
 for opt in ("pyaudiowpatch", "sounddevice", "_sounddevice_data", "sherpa_onnx"):
     if find_spec(opt) is not None:

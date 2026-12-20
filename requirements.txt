@@ -1,5 +1,6 @@
 # ClassScribe — core runtime
 faster-whisper>=1.2.0
+av>=11                   # PyAV (FFmpeg): file decoding, Opus compression of recordings
 ctranslate2>=4.5.0
 onnxruntime>=1.17          # Silero VAD
 numpy>=1.26

@@ -164,6 +164,7 @@ class Glossary:
         with self._lock:
             self._custom_terms = terms
             self._rules = rules
+            self._fuzzy_cache = None  # edited terms must take effect even when their number is unchanged
         return {"terms": len(terms), "rules": len(rules)}
 
     # ---- usage tracking

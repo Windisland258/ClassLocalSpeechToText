@@ -51,9 +51,20 @@ def remove_fillers(text: str, lang: str) -> str:
     return text
 
 
+# English words that are correctly said twice in a row: "I know that that is…", "she had had enough"
+_LEGIT_DOUBLES = {"that", "had"}
+
+
+def _dedupe(m: re.Match) -> str:
+    unit = m.group(1)
+    if unit.isdigit() or unit.lower() in _LEGIT_DOUBLES:  # 1,000,000 is a number, not a stutter
+        return m.group(0)
+    return unit
+
+
 def remove_stutters(text: str) -> str:
-    text = _STUTTER.sub(r"\1", text)
-    text = _EN_STUTTER.sub(r"\1", text)
+    text = _STUTTER.sub(_dedupe, text)
+    text = _EN_STUTTER.sub(_dedupe, text)
     return text
 
 
@@ -74,7 +85,9 @@ _KNUM_RE = re.compile(r"(?<![一-鿿])([〇零一二三四五六七八九十百�
 
 
 def _kanji_number(s: str) -> int | None:
-    if all(c in _KNUM for c in s):  # 一九九八 read digit by digit
+    if all(c in _KNUM for c in s):  # 一九九八 read digit by digit; 二三年 / 一二年生 are ranges
+        if len(s) < 3:
+            return None
         return int("".join(str(_KNUM[c]) for c in s))
     total, cur, last_unit = 0, None, 10_000
     for ch in s:
@@ -111,6 +124,9 @@ def tidy_punctuation(text: str, lang: str) -> str:
         text = split_runon(text)
     if lang != "en":
         text = re.sub(r"\s+(?=[、。，！？])", "", text)
+        # SenseVoice's number formatting leaves 「50 円」「1998 年」「3 つ」: no space between digits and CJK
+        text = re.sub(rf"(?<=[0-9])\s+(?=[{KANJI}{HIRA}{KATA}％%])", "", text)
+        text = re.sub(rf"(?<=[{KANJI}{HIRA}{KATA}])\s+(?=[0-9])", "", text)
     return text.strip()
 
 

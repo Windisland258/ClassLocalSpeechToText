@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -65,14 +69,60 @@ def _get_repo_files(endpoint: str, repo: str) -> list[str]:
     return [f for f in files if f in REQUIRED_FILES]
 
 
-def _probe_file(url: str) -> tuple[str, int, bool]:
-    """Resolve redirects once (to final CDN URL) and get Content-Length + Range support."""
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "ClassScribe/1.0"})
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None  # keep the 302 itself: it carries X-Linked-Etag (the file's SHA-256)
+
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _linked_sha256(headers) -> str:
+    """Hugging Face (and hf-mirror) answer /resolve/ for large (LFS/Xet) files with X-Linked-Etag = SHA-256."""
+    tag = (headers.get("X-Linked-Etag") or "").strip().strip('"')
+    tag = tag[2:].strip('"') if tag.startswith("W/") else tag
+    return tag.lower() if _SHA256_RE.match(tag.lower()) else ""
+
+
+def _probe_file(url: str) -> tuple[str, int, bool, str]:
+    """Resolve redirects once (to the final CDN URL); get Content-Length, Range support and SHA-256."""
+    headers = {"User-Agent": "ClassScribe/1.0"}
+    sha = ""
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(urllib.request.Request(url, method="HEAD", headers=headers), timeout=20) as r:
+            sha = _linked_sha256(r.headers)
+    except urllib.error.HTTPError as e:  # the 3xx arrives as an HTTPError when not followed
+        if 300 <= e.code < 400:
+            sha = _linked_sha256(e.headers)
+        else:
+            raise
+    except Exception:
+        sha = ""
+    req = urllib.request.Request(url, method="HEAD", headers=headers)
     with urllib.request.urlopen(req, timeout=20) as r:
         final_url = r.geturl()
         size = int(r.headers.get("Content-Length") or 0)
         accept_ranges = "bytes" in (r.headers.get("Accept-Ranges") or "").lower()
-        return final_url, size, accept_ranges
+        return final_url, size, accept_ranges, sha
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _verify(tmp_path: Path, sha: str, filename: str) -> None:
+    if not sha:
+        return
+    got = _sha256_file(tmp_path)
+    if got != sha:
+        tmp_path.unlink(missing_ok=True)
+        raise IOError(f"{filename}: checksum mismatch (got {got[:12]}…, expected {sha[:12]}…)")
+    logger.info("Verified %s (sha256 %s…)", filename, sha[:12])
 
 
 def _download_range(url: str, resolve_url: str, start: int, end: int, out_path: Path, retries: int = 5) -> int:
@@ -110,8 +160,8 @@ def _download_single_file(
     on_progress: ProgressFn | None = None,
     model_id: str = "",
 ) -> None:
-    url = f"{endpoint}/{repo}/resolve/main/{filename}"
-    final_url, size, accept_ranges = _probe_file(url)
+    url = f"{endpoint}/{repo}/resolve/main/{urllib.parse.quote(filename)}"
+    final_url, size, accept_ranges, sha = _probe_file(url)
 
     if dst_path.exists() and size > 0 and dst_path.stat().st_size == size:
         return
@@ -123,6 +173,10 @@ def _download_single_file(
         req = urllib.request.Request(final_url, headers={"User-Agent": "ClassScribe/1.0"})
         with urllib.request.urlopen(req, timeout=60) as r, open(tmp_path, "wb") as f:
             shutil.copyfileobj(r, f)
+        if size and tmp_path.stat().st_size != size:
+            tmp_path.unlink(missing_ok=True)
+            raise IOError(f"{filename}: incomplete download")
+        _verify(tmp_path, sha, filename)
         tmp_path.replace(dst_path)
         return
 
@@ -160,6 +214,9 @@ def _download_single_file(
                 })
                 last_report = now
 
+    if on_progress and sha:
+        on_progress({"model": model_id, "file": filename, "stage": "verifying", "pct": 100.0, "host": endpoint.replace("https://", "")})
+    _verify(tmp_path, sha, filename)
     tmp_path.replace(dst_path)
     dt = time.time() - t0
     logger.info("Downloaded %s (%.1f MB) in %.1fs (%.2f MB/s)", filename, total_mb, dt, total_mb / max(dt, 0.1))

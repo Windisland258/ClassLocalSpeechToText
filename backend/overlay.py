@@ -18,6 +18,7 @@ from collections import deque
 from typing import Any, Callable
 
 from . import database as db
+from .audio_capture import CaptureError
 from .events import QueueSubscriber, bus
 from .i18n import current_language, t
 
@@ -270,7 +271,11 @@ class Overlay:
                 fn()
             except Exception as exc:
                 logger.exception("overlay action failed")
-                bus.publish("toast", level="error", key="toast.capture_failed", error=str(exc)[:200])
+                key = f"error.{exc}"
+                if isinstance(exc, (RuntimeError, ValueError)) and not isinstance(exc, CaptureError) and _t(key) != key:
+                    bus.publish("toast", level="warn", key=key)  # e.g. 「ファイルの文字起こしが終わるまで録音できません」
+                else:
+                    bus.publish("toast", level="error", key="toast.capture_failed", error=str(exc)[:200])
 
         threading.Thread(target=run, daemon=True).start()
 

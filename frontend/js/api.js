@@ -66,6 +66,10 @@ export const api = {
     return request("/api/transcribe/file", { method: "POST", body: fd });
   },
 
+  search: (q) => request(`/api/search?q=${encodeURIComponent(q)}`),
+  audioStorage: () => request("/api/audio/storage"),
+  compressAllAudio: () => request("/api/audio/compress_all", { method: "POST" }),
+
   audioUrl: (file) => `/api/audio/file/${encodeURIComponent(file)}`,
   exportUrl: (sessionId, fmt, { starredOnly = false, style = "document", groupSec = 30, timestamps = true, lang = "" } = {}) =>
     `/api/sessions/${sessionId}/export?fmt=${fmt}&starred_only=${starredOnly}&style=${style}&group_sec=${groupSec}&timestamps=${timestamps}&lang=${encodeURIComponent(lang)}`,

@@ -1,0 +1,41 @@
+name: release
+
+# Push a tag like v0.69 → builds release/ClassScribe-win64.zip on Windows and attaches it to a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch SenseVoice model to bundle (official sherpa-onnx release)
+        shell: bash
+        run: |
+          curl -sSL -o sv.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2
+          tar -xjf sv.tar.bz2 --wildcards '*/model.int8.onnx' '*/tokens.txt'
+          mkdir -p models && mv sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 models/sensevoice-small
+      - name: Build
+        shell: cmd
+        env:
+          CS_NOPAUSE: "1"
+        run: build_release.bat
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassScribe-win64
+          path: release/ClassScribe-win64.zip
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/ClassScribe-win64.zip
+          generate_release_notes: true

@@ -51,6 +51,9 @@ if exist dist\ClassScribe rmdir /s /q dist\ClassScribe
 
 xcopy /y /q docs\*.txt dist\ClassScribe\ >nul
 copy /y README.md dist\ClassScribe\ >nul
+copy /y LICENSE dist\ClassScribe\LICENSE.txt >nul
+copy /y THIRD_PARTY_NOTICES.md dist\ClassScribe\ >nul
+xcopy /e /i /y /q licenses "dist\ClassScribe\licenses" >nul
 if exist "models\sensevoice-small\model.int8.onnx" (
     echo Bundling core model sensevoice-small ...
     xcopy /e /i /y "models\sensevoice-small" "dist\ClassScribe\models\sensevoice-small" >nul
