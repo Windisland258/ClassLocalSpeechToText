@@ -131,6 +131,27 @@ def _encode(src: Path, dst: Path, codec: str, fmt: str, cancel: threading.Event)
         return _decoded_seconds(dst)
 
 
+def decode_to_array(path: str | Path, rate: int = SAMPLE_RATE) -> np.ndarray:
+    """Any audio/video file → mono float32 at ``rate`` with PyAV (no system ffmpeg needed).
+
+    faster-whisper 1.2's own decode_audio() passes ``metadata_errors=`` to av.open(), which PyAV 19
+    removed, so on a PC without ffmpeg every uploaded m4a/mp3/mp4 failed with a TypeError."""
+    import av
+
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
+    buf = bytearray()  # grows in place; the result is a view on it (one copy of the audio in memory)
+    with av.open(str(path)) as c:
+        if not c.streams.audio:
+            raise ValueError("no audio stream")
+        for frame in c.decode(audio=0):
+            frame.pts = None
+            for f in resampler.resample(frame):
+                buf += f.to_ndarray().astype(np.float32, copy=False).tobytes()
+        for f in resampler.resample(None):
+            buf += f.to_ndarray().astype(np.float32, copy=False).tobytes()
+    return np.frombuffer(buf, dtype=np.float32)
+
+
 def _decoded_seconds(path: Path) -> float:
     import av
 

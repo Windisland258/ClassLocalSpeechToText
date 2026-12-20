@@ -3,6 +3,8 @@
 ## v0.69
 
 **Fixes**
+- Uploaded m4a/mp3/mp4 files failed to transcribe on PCs without ffmpeg once PyAV 19 was installed
+  (faster-whisper 1.2's decoder passes an option PyAV 19 removed). Files are now decoded with PyAV directly.
 - Numbers are no longer cut down by the clean-up rules: `10000人` stayed `100人`, `1,000,000円` became `1,000円`,
   `0.0001` became `001`, `二三年前` became `23年前`. Real decoder loops and stutters are still removed.
 - English doubles that are correct (`that that`, `had had`) are kept; `50 円` / `第 3 章` lose the stray space.

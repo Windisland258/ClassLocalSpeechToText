@@ -101,7 +101,7 @@ def test_live_lecture_is_transcribed(ready_engine, monkeypatch, events):
     from backend import audio_store
 
     deadline = time.time() + 30
-    while time.time() < deadline and not audio_store.compressed_path(sid):
+    while time.time() < deadline and not db.get_session_meta(sid)["audio_file"].endswith(".opus"):
         time.sleep(0.2)
     out = audio_store.compressed_path(sid)
     assert out is not None and db.get_session_meta(sid)["audio_file"] == out.name

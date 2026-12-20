@@ -680,10 +680,10 @@ class TranscriptionEngine:
             if proc.returncode == 0 and proc.stdout:
                 # read-only view, no second copy: a 90-min lecture is ~350 MB of float32 already
                 return np.frombuffer(proc.stdout, dtype=np.float32)
-        # faster-whisper bundles PyAV, which decodes mp3/m4a/mp4/... without a system ffmpeg
-        from faster_whisper.audio import decode_audio
+        # no system ffmpeg (most PCs): PyAV, which faster-whisper already ships, decodes mp3/m4a/mp4/...
+        from .audio_store import decode_to_array
 
-        return decode_audio(path_str, sampling_rate=SAMPLE_RATE)
+        return decode_to_array(path_str, SAMPLE_RATE)
 
     def transcribe_file(
         self,

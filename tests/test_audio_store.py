@@ -128,3 +128,44 @@ def test_audio_endpoint_serves_opus_with_type():
     with TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1)) as c:
         r = c.get(f"/api/audio/file/{out.name}")
         assert r.status_code == 200 and r.headers["content-type"] == "audio/ogg"
+
+
+def _encode_m4a(src_wav, dst):
+    """A phone-style AAC .m4a lecture recording, made with PyAV."""
+    import av
+
+    with wave.open(str(src_wav)) as w:
+        pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+        rate = w.getframerate()
+    out = av.open(str(dst), "w", format="mp4")
+    st = out.add_stream("aac", rate=44100)
+    st.codec_context.layout = "stereo"
+    res = av.AudioResampler(format="fltp", layout="stereo", rate=44100)
+    frame = av.AudioFrame.from_ndarray(pcm.reshape(1, -1), format="s16", layout="mono")
+    frame.sample_rate = rate
+    for f in res.resample(frame) + res.resample(None):
+        for pkt in st.encode(f):
+            out.mux(pkt)
+    for pkt in st.encode(None):
+        out.mux(pkt)
+    out.close()
+
+
+def test_decode_without_system_ffmpeg(monkeypatch, tmp_path):
+    """faster-whisper 1.2 + PyAV 19 broke decoding on PCs without ffmpeg (TypeError: metadata_errors)."""
+    from backend import transcriber
+    from backend.transcriber import engine
+
+    monkeypatch.setattr(transcriber.shutil, "which", lambda name: None)  # like a fresh Windows PC
+    sid = _make_note_with_wav(3.0)
+    wav = AUDIO_DIR / f"{sid}.wav"
+    m4a = tmp_path / "授業 録音.m4a"
+    _encode_m4a(wav, m4a)
+    def check(path):
+        x = engine.load_audio_file(path)
+        assert x.dtype == np.float32 and abs(x.size / SAMPLE_RATE - 3.0) < 0.1, path
+        assert 0.05 < float(np.abs(x).max()) <= 1.0
+
+    check(wav)
+    check(m4a)
+    check(audio_store.compress_now(sid))  # .opus (replaces the WAV)
