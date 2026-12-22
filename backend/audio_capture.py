@@ -26,6 +26,11 @@ logger = logging.getLogger("classscribe.audio")
 IS_WIN = sys.platform == "win32"
 OnData = Callable[[np.ndarray], None]  # float32 array (frames, channels)
 
+# PortAudio is not thread-safe: one thread in Pa_Terminate while another is in Pa_Initialize ends the whole
+# process with an access violation (seen when the window asked for the device list twice at once). Every
+# initialise / enumerate / open / close / terminate goes through this lock. Audio callbacks never take it.
+_PA_LOCK = threading.RLock()
+
 
 @dataclass
 class DeviceInfo:
@@ -78,6 +83,10 @@ class _PyAudioWPatchBackend:
         return mics, loops, wasapi
 
     def list(self, kind: str) -> list[DeviceInfo]:
+        with _PA_LOCK:
+            return self._list(kind)
+
+    def _list(self, kind: str) -> list[DeviceInfo]:
         pa = self.pa_mod.PyAudio()
         try:
             mics, loops, wasapi = self._enumerate(pa)
@@ -99,7 +108,8 @@ class _PyAudioWPatchBackend:
             pa.terminate()
 
     def open(self, kind: str, name: str | None) -> "_PyAudioStream":
-        return _PyAudioStream(self.pa_mod, kind, name)
+        with _PA_LOCK:
+            return _PyAudioStream(self.pa_mod, kind, name)
 
 
 class _PyAudioStream:
@@ -156,16 +166,17 @@ class _PyAudioStream:
                 logger.exception("audio callback failed")
             return (None, self.pa_mod.paContinue)
 
-        self.stream = self.pa.open(
-            format=self.pa_mod.paFloat32,
-            channels=ch,
-            rate=self.rate,
-            input=True,
-            input_device_index=self.device["index"],
-            frames_per_buffer=max(256, self.rate // 20),
-            stream_callback=_cb,
-        )
-        self.stream.start_stream()
+        with _PA_LOCK:
+            self.stream = self.pa.open(
+                format=self.pa_mod.paFloat32,
+                channels=ch,
+                rate=self.rate,
+                input=True,
+                input_device_index=self.device["index"],
+                frames_per_buffer=max(256, self.rate // 20),
+                stream_callback=_cb,
+            )
+            self.stream.start_stream()
 
     def alive(self) -> bool:
         """False once PortAudio stopped the stream (device unplugged, endpoint invalidated, driver reset)."""
@@ -175,17 +186,18 @@ class _PyAudioStream:
             return False
 
     def stop(self) -> None:
-        try:
-            if self.stream is not None:
-                self.stream.stop_stream()
-                self.stream.close()
-        except Exception:
-            pass
-        self.stream = None
-        try:
-            self.pa.terminate()
-        except Exception:
-            pass
+        with _PA_LOCK:
+            try:
+                if self.stream is not None:
+                    self.stream.stop_stream()
+                    self.stream.close()
+            except Exception:
+                pass
+            self.stream = None
+            try:
+                self.pa.terminate()
+            except Exception:
+                pass
 
 
 # --------------------------------------------------------------------------- soundcard
@@ -370,12 +382,15 @@ _backend_errors: dict[str, str] = {}
 def backends() -> list:
     global _backends_cache
     if _backends_cache is None:
-        _backends_cache = []
-        for cls in _BACKEND_CLASSES:
-            try:
-                _backends_cache.append(cls())
-            except Exception as exc:
-                _backend_errors[cls.name] = f"{type(exc).__name__}: {exc}"
+        with _PA_LOCK:  # a second caller must wait for the complete list, not get a half-filled one
+            if _backends_cache is None:
+                found = []
+                for cls in _BACKEND_CLASSES:
+                    try:
+                        found.append(cls())
+                    except Exception as exc:
+                        _backend_errors[cls.name] = f"{type(exc).__name__}: {exc}"
+                _backends_cache = found
     return _backends_cache
 
 

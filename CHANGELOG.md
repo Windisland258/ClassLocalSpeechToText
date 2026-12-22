@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.69.2
+
+- Crash right after start ("backend offline — reconnecting…"): the window asked for the audio device list twice at the
+  same time, and PortAudio crashes the process when one thread shuts it down while another starts it. All PortAudio
+  calls now take turns.
+
 ## v0.69.1
 
 - Started from source (`run.bat`), closing the black console window killed the app and any running recording
