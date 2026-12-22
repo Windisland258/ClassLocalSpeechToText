@@ -23,12 +23,11 @@ from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-if getattr(sys, "frozen", False):
-    # windowed exe has no console: make print() harmless
-    if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
-    if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+# windowed exe and pythonw.exe (run.bat) have no console: make print() and logging harmless
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 # Never crash on printing Japanese/Chinese/symbols when output goes to a GBK/Shift_JIS file or pipe
 for _stream in (sys.stdout, sys.stderr):
@@ -87,6 +86,32 @@ def _running_instance_port(data_dir: Path, default_port: int) -> int | None:
     if default_port not in ports:
         ports.append(default_port)
     return next((p for p in ports if _existing_instance(p)), None)
+
+
+_crash_file = None  # must stay open for faulthandler
+
+
+def _log_crashes(data_dir: Path) -> None:
+    """Native crashes (audio driver, ONNX, CTranslate2) end the process without a Python traceback:
+    let faulthandler write where it happened to data/logs/crash.log."""
+    global _crash_file
+    import faulthandler
+
+    try:
+        _crash_file = open(data_dir / "logs" / "crash.log", "w", encoding="utf-8")
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except Exception:
+        pass
+
+
+def wait_until_running(data_dir: Path, port: int, timeout: float = 90.0) -> bool:
+    """run.bat: has the app that was just started in the background come up?"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _running_instance_port(data_dir, port) is not None:
+            return True
+        time.sleep(0.5)
+    return False
 
 
 def _ask_instance_to_show(port: int) -> bool:
@@ -299,6 +324,7 @@ class DesktopApp:
             _instance_file(self.data_dir).write_text(json.dumps({"port": self.port, "pid": os.getpid()}), encoding="utf-8")
         except OSError:
             pass
+        logger.info("ClassScribe started: port=%s pid=%s", self.port, os.getpid())
         self.open_main()
 
         try:
@@ -380,7 +406,7 @@ def run_web(host: str, port: int) -> None:
 def main() -> None:
     _ensure_ffmpeg_in_path()
     parser = argparse.ArgumentParser(description="ClassScribe launcher")
-    parser.add_argument("--mode", choices=["desktop", "web"], default="desktop")
+    parser.add_argument("--mode", choices=["desktop", "web", "wait"], default="desktop")
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = reachable from the LAN (access code required)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--selfcheck", action="store_true", help="run diagnostics and open the report")
@@ -401,6 +427,9 @@ def main() -> None:
 
     from backend.config import DATA_DIR
 
+    if args.mode == "wait":
+        sys.exit(0 if wait_until_running(DATA_DIR, args.port) else 1)
+
     running = _running_instance_port(DATA_DIR, args.port)
     if running is not None:
         # Already running: let that instance show (or reopen) its own window
@@ -409,7 +438,13 @@ def main() -> None:
         return
 
     port = args.port if _port_free(args.port) else _find_free_port(args.port + 1)
-    DesktopApp(port, DATA_DIR).run()
+    _log_crashes(DATA_DIR)
+    try:
+        DesktopApp(port, DATA_DIR).run()
+        logger.info("ClassScribe closed normally")
+    except Exception:
+        logger.exception("ClassScribe stopped with an error")
+        raise
 
 
 if __name__ == "__main__":

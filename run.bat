@@ -45,7 +45,10 @@ if /i "%1"=="check" (
 if /i "%1"=="web" (
     ".venv\Scripts\python.exe" launcher.py --mode web --host 0.0.0.0 --port 8765
 ) else (
-    ".venv\Scripts\python.exe" launcher.py --mode desktop --port 8765
+    rem pythonw = no console: closing this black window can no longer stop the app or a recording
+    start "" ".venv\Scripts\pythonw.exe" launcher.py --mode desktop --port 8765
+    echo [ClassScribe] Starting... this window closes by itself.
+    ".venv\Scripts\python.exe" launcher.py --mode wait --port 8765
 )
 if errorlevel 1 (
     echo.

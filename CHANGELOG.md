@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.69.1
+
+- Started from source (`run.bat`), closing the black console window killed the app and any running recording
+  ("backend offline — reconnecting…"). The app now runs without a console; the window closes by itself.
+- Start, normal exit and errors are written to `data/logs/classscribe.log`, native crashes to `data/logs/crash.log`.
+
 ## v0.69
 
 **Fixes**

@@ -57,3 +57,21 @@ def test_second_launch_reaches_instance_on_another_port(running_desktop, tmp_pat
 def test_stale_instance_file_is_ignored(tmp_path):
     (tmp_path / "instance.json").write_text(json.dumps({"port": 1, "pid": 1}))
     assert launcher._running_instance_port(tmp_path, 2) is None
+
+
+def test_wait_until_running(running_desktop, tmp_path):
+    port, _ = running_desktop
+    assert launcher.wait_until_running(tmp_path, port, timeout=5)
+    assert not launcher.wait_until_running(tmp_path, 1, timeout=1)
+
+
+def test_no_console_is_harmless(tmp_path):
+    """pythonw.exe has sys.stdout / sys.stderr = None: importing the launcher and logging must still work."""
+    import subprocess
+    import sys
+
+    code = ("import sys; sys.stdout = None; sys.stderr = None; import launcher, logging; "
+            "logging.basicConfig(level=20); launcher.logger.info('x'); print('y'); open(sys.argv[1], 'w').write('ok')")
+    out = tmp_path / "ok.txt"
+    subprocess.run([sys.executable, "-c", code, str(out)], cwd=str(launcher.Path(launcher.__file__).parent), check=True, timeout=60)
+    assert out.read_text() == "ok"
